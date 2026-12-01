@@ -1,0 +1,1472 @@
+/*
+ * Protocol:    Workload Identity (cross domain)
+ * Modeler:     anonymous
+ * Date:        08/2026
+ * Source:      Original
+ * Status:      Ongoing
+ * Version:     v1.0_complete
+ * 
+ * The protocol consists of a setup phase and an execution phase.
+ * 
+ * The setup phase models the distribution of signed tokens by the authorization servers
+ * in domains A and B. The setup phase also models an authorization server for domains C.
+ * The setup phase is assumed (hence, modeled) secure.
+ * 
+ * The execution phase models a user sending through an app a request to use the services 
+ * of a trust domain (domain A). The request is intercepted by a gateway of domain A that
+ * queries an authorization server of domain A to obtain an ad-hoc token for authorizing
+ * computations by workloads required to answer the user's request. The gateway calls a 
+ * workload of domain A which, however, needs to make a cross domain call to a workload 
+ * in a different trust domain (domain B). The request is intercepted by a gateway in domain 
+ * B that queries an authorization server of domain B to obtain an ad-hoc token for authorizing
+ * computations by workloads required to answer the request of the workload in domain A. Finally,
+ * the gateway calls the workloads and return the application result to the workload in domain A,
+ * which returns the application result to the gateway and then the user.
+ * Communications channels are assumed all insecure.
+ */
+theory CrossDomain_v1_0
+begin
+
+
+
+
+
+/* _____ _____ _____ _____ Imports and custom definitions _____ _____ _____ _____ */
+
+// Builtins
+//   - signing provides sign/2, verify/3, pk/1, "true", verify(sign(m,sk),m,pk(sk)) = true
+//   - hashing provides h/1
+builtins: signing, hashing
+
+// Functions
+//   - logic_GatewayA: derives the application response according to Gateway A's service logic
+//   - logic_GatewayB: derives the application response according to Gateway B's service logic
+//   - logic_WA1: derives the application response according to WA1's service logic
+//   - logic_WB1: derives the application response according to WB1's service logic
+functions: logic_GatewayA/1 [private]
+functions: logic_GatewayB/1 [private]
+functions: logic_WA1/1 [private]
+functions: logic_WB1/2 [private]
+
+
+
+
+
+/* _____ _____ _____ _____ Principals and rules _____ _____ _____ _____ */
+
+// The protocol expects 10 principals
+//   - App (short for "external_user"):          fully trusted, no cryptographic material at disposal
+//   - GatewayA:                                 fully trusted, has a key pair for digital signatures
+//   - WA1 (short for "workload_A_1"):           fully trusted, has a key pair for digital signatures
+//   - WAM (short for "workload_A_malicious"):   untrusted, has a key pair for digital signatures
+//   - ASA (short for "authorization-server_A"): fully trusted, has a key pair for digital signatures.
+//                                               Also, its identity and public key is known by all
+//                                               principals in domain A, GatewayB, ASB, and ASC
+//   - GatewayB:                                 fully trusted, has a key pair for digital signatures.
+//                                               Also, its identity is known by WA1
+//   - WB1 (short for "workload_B_1"):           fully trusted, has a key pair for digital signatures
+//   - WBM (short for "workload_B_malicious"):   untrusted, has a key pair for digital signatures
+//   - ASB (short for "authorization-server_B"): fully trusted in the main protocol but untrusted in the
+//                                               jwt_authorization_grant_AB replay attack, has a key pair for
+//                                               digital signatures.
+//                                               Also, its identity and public key is known by all
+//                                               principals in domain B, ASA, and ASC
+//                                               ASB will try to replay the jwt_authorization_grant_AB to
+//                                               ASC (concretely, by modeling the fact that the 
+//                                               attacker knows the jwt_authorization_grant_AB and can act
+//                                               like ASB – ASB leaks its private key – but still
+//                                               jwt_authorization_grant_AB authenticity holds; hence, ASB
+//                                               cannot replay jwt_authorization_grant_AB to ASC
+//   - ASC (short for "authorization-server_C"): fully trusted, has a key pair for digital signatures.
+//                                               Also, its identity and public key is known by ASA and ASB
+
+// The protocol expects 39 rules
+//   * rules for modeling the PKI as by Tamarin template (3)
+//   * rules for modeling secure channels as by Tamarin template (2)
+//   * rules for modeling the setup (18)
+//     ------------------------- in domain A -------------------------
+//     1.  for GatewayA to create a key pair and get it attested by ASA
+//     2.  for WA1 to create a key pair and get it attested by ASA
+//     3.  for WAM to create a key pair and get it attested by ASA
+//     4.  for ASA to create 
+//          - a signed OAuth token for App
+//          - a signed workload identity token for GatewayA
+//          - a signed workload identity token for WA1
+//          - a signed workload identity token for WAM
+//         and send its identity and public key to GatewayB, ASB, and ASC
+//     5.  for App to receive the signed OAuth token from ASA
+//     6.  for GatewayA to receive the signed workload identity token from ASA
+//     7.  for WA1 to receive the signed workload identity token from ASA
+//     8.  for WAM to receive the signed workload identity token from ASA
+//     9.  for ASA to receive the identity and public key of ASB and ASC
+//     ------------------------- in domain A -------------------------
+//     10.  for GatewayB to create a key pair and get it attested by ASB
+//         and send its identity to WA1
+//     11. for WB1 to create a key pair and get it attested by ASB
+//     12. for WBM to create a key pair and get it attested by ASB
+//     13. for ASB to create 
+//          - a signed workload identity token for GatewayB
+//          - a signed workload identity token for WB1
+//          - a signed workload identity token for WBM
+//         and receive the identity and public key of ASA and ASC as
+//         well as send its identity and public key to ASA and ASC
+//     14. for GatewayB to receive the signed workload identity token from ASB
+//     15. for WB1 to receive the signed workload identity token from ASB
+//     16. for WBM to receive the signed workload identity token from ASB
+//     ------------------------- in domain C -------------------------
+//     17. for ASC to create its own keys and send its identity and public 
+//         key to ASA and ASB
+//     18. for ASC to receive the identity and public key of ASA and ASB
+//   * rules for modeling the protocol (16)
+//     1.  App sends a request to GatewayA with an OAuth token
+//     2.  GatewayA forwards App's request to ASA as token exchange request
+//     3.  ASA returns a transaction A token to GatewayA
+//     4.  GatewayA calls WA1 with the transaction A token
+//     5.  WA1 sends a request to ASA with a transaction A token
+//     6.  ASA returns the transaction AB token to WA1
+//     7.  WA1 sends a request to GatewayB with the transaction AB token
+//     8.  GatewayB forwards WA1's request to ASB as token exchange request 
+//     9.  ASB returns a transaction B token to GatewayB
+//     10. GatewayB calls WB1 with the transaction B token
+//     11. WB1 returns the computation result to GatewayB
+//     12. GatewayB returns the computation result to WA1
+//     13. WA1 returns the computation result to GatewayA
+//     14. GatewayA returns the computation result to App
+//     15. App receives computation result from GatewayA
+//     16. ASC receives and processes a token exchange request.
+//         Ideally, this rule should never execute
+
+
+
+// ==================== RULES FOR MODELING THE PKI ====================
+
+// The 3 rules below are the Tamarin template modeling of a PKI
+// This rule models the registration of a public key
+rule Register_PK:
+    [ Fr(~ltk) ]
+  -->
+    [ 
+      !Ltk($A, ~ltk),
+      !Pk($A, pk(~ltk))
+    ]
+
+// This rule allows the attacker to retrieve any public key
+rule Get_PK:
+    [ !Pk(A, pubkey) ]
+  -->
+    [ Out(pubkey) ]
+
+// This rule models the dynamic compromise of long-term private keys
+// and has an action fact we can use in lemmas (e.g., to say that if
+// a leak happens then it must be because a private key was leaked)
+rule Reveal_LTK:
+    [ !Ltk(A, ltk) ]
+  --[ LtkReveal(A), At_least_one_key_was_leaked() ]->
+    [ Out(ltk) ]
+
+
+
+// ==================== RULES FOR MODELING THE SECURE CHANNEL ====================
+
+// The 2 rules below are the Tamarin template modeling of a secure (authentic and confidential) channel
+// (we just removed action facts – we do not use them – and made "Sec" a non-permanent fact – each
+// message has a single recipient. Also, we added a number at the beginning to order messages)
+// This rule models sending a message
+rule ChanOut_S:
+    [ Out_S(n, $A,$B,x) ]
+    -->
+    [ Sec(n, $A,$B,x) ]
+
+// This rule models receiving a message
+rule ChanIn_S:
+    [ Sec(n, $A,$B,x) ]
+    -->
+    [ In_S(n, $A,$B,x) ]
+
+
+
+// ==================== RULES FOR MODELING THE SETUP ====================
+
+// This is a setup rule in which the ASC creates its own keys and send 
+// its identity and public key to ASB and ASA
+rule ASC_Setup_1[role="ASC"]:
+    let
+        pk_ASC_ver = pk(~ltk_ASC_sign)
+    in
+    [
+        !Ltk($ASC, ~ltk_ASC_sign)
+    ]
+  --[
+        OnlyOnceV('ASC_Setup_1'),
+
+        ASIdentity($ASC)
+    ]->
+    [
+        State_ASC_1($ASC, ~ltk_ASC_sign),
+        
+        Out_S('1', $ASC, $ASA, <$ASC, pk_ASC_ver>), // assumption: during setup, ASA gets to know ASC identity and key
+        Out_S('2', $ASC, $ASB, <$ASC, pk_ASC_ver>)  // assumption: during setup, ASB gets to know ASC identity and key
+    ]
+
+// This is a setup rule in which the ASC receives
+// the identity and public key of ASB and ASA
+rule ASC_Setup_2[role="ASC"]:
+    [
+        State_ASC_1($ASC, ~ltk_ASC_sign),
+        In_S('21', $ASA, $ASC, <$ASA, pk_ASA_ver>), // assumption: during setup, ASC gets to know ASA identity and key
+        In_S('10', $ASB, $ASC, <$ASB, pk_ASB_ver>)  // assumption: during setup, ASC gets to know ASB identity and key
+    ]
+  --[
+        OnlyOnceV('ASC_Setup_2')
+    ]->
+    [
+        !State_ASC_2($ASC, ~ltk_ASC_sign, $ASA, pk_ASA_ver, $ASB, pk_ASB_ver)
+    ]
+
+// This is a setup rule for GatewayB to obtain a key pair and ask the
+// ASB to endorse it by creating a signed workload identity token
+rule GatewayB_Setup_1[role="GatewayB"]:
+    let
+        pk_GatewayB_ver = pk(~ltk_GatewayB_sign)
+    in
+    [
+        !Ltk($GatewayB, ~ltk_GatewayB_sign),
+        !Pk($ASB, pk_ASB_ver)
+    ]
+  --[
+        OnlyOnceV('GatewayB_Setup_1')
+    ]->
+    [
+        State_GatewayB_1($GatewayB, ~ltk_GatewayB_sign, $ASB, pk_ASB_ver),
+        Out_S('3', $GatewayB, $ASB, <'GatewayB_WIT_request', pk_GatewayB_ver, $GatewayB>),
+        Out_S('4', $GatewayB, $WA1, <$GatewayB>)   // assumption: during setup, WA1 gets to know GatewayB identity
+    ]
+
+// This is a setup rule for WB1 to obtain a key pair and ask the
+// ASB to endorse it by creating a signed workload identity token
+rule WB1_Setup_1[role="WB1"]:
+    let
+        pk_WB1_ver = pk(~ltk_WB1_sign)
+    in
+    [
+        !Ltk($WB1, ~ltk_WB1_sign),
+        !Pk($ASB, pk_ASB_ver)
+    ]
+  --[
+        OnlyOnceV('WB1_Setup_1')
+    ]->
+    [
+        State_WB1_1($WB1, ~ltk_WB1_sign, $ASB, pk_ASB_ver),
+        Out_S('5', $WB1, $ASB, <'WB1_WIT_request', pk_WB1_ver, $WB1>)
+    ]
+
+// This is a setup rule for WBM to obtain a key pair and ask the
+// ASB to endorse it by creating a signed workload identity token
+rule WBM_Setup_1[role="WBM"]:
+    let
+        pk_WBM_ver = pk(~ltk_WBM_sign)
+    in
+    [
+        !Ltk($WBM, ~ltk_WBM_sign),
+        !Pk($ASB, pk_ASB_ver)
+    ]
+  --[
+        OnlyOnceV('WBM_Setup_1')
+    ]->
+    [
+        State_WBM_1($WBM, ~ltk_WBM_sign, $ASB, pk_ASB_ver),
+        Out_S('6', $WBM, $ASB, <'WBM_WIT_request', pk_WBM_ver, $WBM>)
+    ]
+
+// This is a setup rule in which the ASB creates a signed workload
+// identity token for GatewayB, WB1, and WBM
+rule ASB_Setup_1[role="ASB"]:
+    let
+        pk_ASB_ver = pk(~ltk_ASB_sign)
+
+        token_WI_GatewayB = <'wit+jwt', $ASB, $GatewayB, pk_GatewayB_ver, $alg_WI_GatewayB, ~iat_WI_GatewayB, ~exp_WI_GatewayB>
+        token_WI_WB1     =  <'wit+jwt', $ASB, $WB1,      pk_WB1_ver,      $alg_WI_WB1,      ~iat_WI_WB1,      ~exp_WI_WB1>
+        token_WI_WBM     =  <'wit+jwt', $ASB, $WBM,      pk_WBM_ver,      $alg_WI_WBM,      ~iat_WI_WBM,      ~exp_WI_WBM>  
+
+        token_WI_GatewayB_sign = sign(token_WI_GatewayB,  ~ltk_ASB_sign)
+        token_WI_WB1_sign      = sign(token_WI_WB1,       ~ltk_ASB_sign)
+        token_WI_WBM_sign      = sign(token_WI_WBM,       ~ltk_ASB_sign)
+    in
+    [
+        !Ltk($ASB, ~ltk_ASB_sign),
+
+        In_S('3', $GatewayB, $ASB, <'GatewayB_WIT_request', pk_GatewayB_ver,  $GatewayB>),
+        In_S('5', $WB1,      $ASB, <'WB1_WIT_request',      pk_WB1_ver,       $WB1>),
+        In_S('6', $WBM,      $ASB, <'WBM_WIT_request',      pk_WBM_ver,       $WBM>),
+        In_S('20', $ASA,      $ASB, <$ASA, pk_ASA_ver>),   // assumption: during setup, ASB gets to know ASA identity and key
+        In_S('2', $ASC,      $ASB, <$ASC, pk_ASC_ver>),   // assumption: during setup, ASB gets to know ASC identity and key
+
+        Fr(~iat_WI_GatewayB), // issuance time for GatewayB's WI token
+        Fr(~exp_WI_GatewayB), // expiry time for GatewayB's WI token
+        Fr(~iat_WI_WB1),      // issuance time for WB1's WI token
+        Fr(~exp_WI_WB1),      // expiry time for WB1's WI token
+        Fr(~iat_WI_WBM),      // issuance time for WBM's WI token
+        Fr(~exp_WI_WBM)       // expiry time for WBM's WI token
+    ]
+  --[
+        Neq(pk_ASC_ver, pk_ASA_ver),    // check should be done by ASC but we do it here for simplicity
+    
+        Neq(pk_ASC_ver, pk_ASB_ver),    
+        Neq(pk_ASC_ver, pk_GatewayB_ver),
+        Neq(pk_ASC_ver, pk_WB1_ver),
+        Neq(pk_ASC_ver, pk_WBM_ver),
+        Neq(pk_ASA_ver, pk_GatewayB_ver),
+        Neq(pk_ASA_ver, pk_WB1_ver),
+        Neq(pk_ASA_ver, pk_WBM_ver),
+        Neq(pk_ASA_ver, pk_ASB_ver),
+        
+        Neq(pk_WB1_ver, pk_WBM_ver),
+        Neq(pk_WB1_ver, pk_GatewayB_ver),
+        Neq(pk_WB1_ver, pk_ASB_ver),
+        Neq(pk_WBM_ver, pk_GatewayB_ver),
+        Neq(pk_WBM_ver, pk_ASB_ver),
+        Neq(pk_ASB_ver, pk_GatewayB_ver),
+        
+        Neq($ASC, $ASA),                // check should be done by ASC but we do it here for simplicity
+
+        Neq($ASC, $ASB),    
+        Neq($ASC, $GatewayB),
+        Neq($ASC, $WB1),
+        Neq($ASC, $WBM),
+        Neq($ASA, $GatewayB),
+        Neq($ASA, $WB1),
+        Neq($ASA, $WBM),
+        Neq($ASA, $ASB),
+        
+        Neq($WB1, $WBM),
+        Neq($WB1, $GatewayB),
+        Neq($WB1, $ASB),
+        Neq($WBM, $GatewayB),
+        Neq($WBM, $ASB),
+        Neq($ASB, $GatewayB),
+        
+        OnlyOnceV('ASB_Setup_1'),
+
+        ASIdentity($ASB)
+    ]->
+    [
+        !State_ASB_1($ASB, ~ltk_ASB_sign, $ASA, pk_ASA_ver, $GatewayB, $WB1),
+        
+        Out_S('7', $ASB, $GatewayB, <'GatewayB_WIT_response', token_WI_GatewayB, token_WI_GatewayB_sign>),
+        Out_S('8', $ASB, $WB1,      <'WB1_WIT_response',      token_WI_WB1,      token_WI_WB1_sign>),
+        Out_S('9', $ASB, $WBM,      <'WBM_WIT_response',      token_WI_WBM,      token_WI_WBM_sign>),
+        
+        Out_S('10', $ASB, $ASC, <$ASB, pk_ASB_ver>), // assumption: during setup, ASC gets to know ASB identity and key
+        Out_S('11', $ASB, $ASA, <$ASB, pk_ASB_ver>)  // assumption: during setup, ASA gets to know ASB identity and key
+    ]
+
+// This is a setup rule for GatewayB to store the signed workload identity token
+rule GatewayB_Setup_2[role="GatewayB"]:
+    let
+        pk_GatewayB_ver = pk(~ltk_GatewayB_sign)
+        token_WI_GatewayB = <'wit+jwt', $ASB, $GatewayB, pk_GatewayB_ver, $alg_WI_GatewayB, iat_WI_GatewayB, exp_WI_GatewayB>
+    in
+    [
+        State_GatewayB_1($GatewayB, ~ltk_GatewayB_sign, $ASB, pk_ASB_ver),
+        In_S('7', $ASB, $GatewayB, <'GatewayB_WIT_response', token_WI_GatewayB, token_WI_GatewayB_sign>),
+        In_S('19', $ASA, $GatewayB, <$ASA, pk_ASA_ver>)   // assumption: during setup, GatewayB gets to know ASA identity and key
+    ]
+  --[
+        Eq(verify(token_WI_GatewayB_sign, token_WI_GatewayB,  pk_ASB_ver), true),
+
+        OnlyOnceV('GatewayB_Setup_2')
+    ]->
+    [
+        !State_GatewayB_2($GatewayB, ~ltk_GatewayB_sign, $ASB, pk_ASB_ver, $ASA, pk_ASA_ver, token_WI_GatewayB, token_WI_GatewayB_sign)
+    ]
+
+// This is a setup rule for WB1 to store the signed workload identity token
+rule WB1_Setup_2[role="WB1"]:
+    let
+        pk_WB1_ver = pk(~ltk_WB1_sign)
+        token_WI_WB1 = <'wit+jwt', $ASB, $WB1, pk_WB1_ver, $alg_WI_WB1, iat_WI_WB1, exp_WI_WB1>
+    in
+    [
+        State_WB1_1($WB1, ~ltk_WB1_sign, $ASB, pk_ASB_ver),
+        In_S('8', $ASB, $WB1, <'WB1_WIT_response', token_WI_WB1, token_WI_WB1_sign>)
+    ]
+  --[
+        Eq(verify(token_WI_WB1_sign, token_WI_WB1,  pk_ASB_ver), true),
+
+        OnlyOnceV('WB1_Setup_2')
+    ]->
+    [
+        !State_WB1_2($WB1, ~ltk_WB1_sign, $ASB, pk_ASB_ver, token_WI_WB1, token_WI_WB1_sign)
+    ]
+
+// This is a setup rule for WBM to store the signed workload identity token
+rule WBM_Setup_2[role="WBM"]:
+    let
+        pk_WBM_ver = pk(~ltk_WBM_sign)
+        token_WI_WBM = <'wit+jwt', $ASB, $WBM, pk_WBM_ver, $alg_WI_WBM, iat_WI_WBM, exp_WI_WBM>
+    in
+    [
+        State_WBM_1($WBM, ~ltk_WBM_sign, $ASB, pk_ASB_ver),
+        In_S('9', $ASB, $WBM, <'WBM_WIT_response', token_WI_WBM, token_WI_WBM_sign>)
+    ]
+  --[
+        Eq(verify(token_WI_WBM_sign, token_WI_WBM,  pk_ASB_ver), true),
+
+        OnlyOnceV('WBM_Setup_2')
+    ]->
+    [
+        Out(<token_WI_WBM, token_WI_WBM_sign>)
+    ]
+
+// This is a setup rule for GatewayA to obtain a key pair and ask the
+// ASA to endorse it by creating a signed workload identity token
+rule GatewayA_Setup_1[role="GatewayA"]:
+    let
+        pk_GatewayA_ver = pk(~ltk_GatewayA_sign)
+    in
+    [
+        !Ltk($GatewayA, ~ltk_GatewayA_sign),
+        !Pk($ASA, pk_ASA_ver)
+    ]
+  --[
+        OnlyOnceV('GatewayA_Setup_1')
+    ]->
+    [
+        State_GatewayA_1($GatewayA, ~ltk_GatewayA_sign, $ASA, pk_ASA_ver),
+        Out_S('12', $GatewayA, $ASA, <'GatewayA_WIT_request', pk_GatewayA_ver, $GatewayA>)
+    ]
+
+// This is a setup rule for WA1 to obtain a key pair and ask the
+// ASA to endorse it by creating a signed workload identity token
+rule WA1_Setup_1[role="WA1"]:
+    let
+        pk_WA1_ver = pk(~ltk_WA1_sign)
+    in
+    [
+        !Ltk($WA1, ~ltk_WA1_sign),
+        !Pk($ASA, pk_ASA_ver)
+    ]
+  --[
+        OnlyOnceV('WA1_Setup_1')
+    ]->
+    [
+        State_WA1_1($WA1, ~ltk_WA1_sign, $ASA, pk_ASA_ver),
+        Out_S('13', $WA1, $ASA, <'WA1_WIT_request', pk_WA1_ver, $WA1>)
+    ]
+
+// This is a setup rule for WAM to obtain a key pair and ask the
+// ASA to endorse it by creating a signed workload identity token
+rule WAM_Setup_1[role="WAM"]:
+    let
+        pk_WAM_ver = pk(~ltk_WAM_sign)
+    in
+    [
+        !Ltk($WAM, ~ltk_WAM_sign),
+        !Pk($ASA, pk_ASA_ver)
+    ]
+  --[
+        OnlyOnceV('WAM_Setup_1')
+    ]->
+    [
+        State_WAM_1($WAM, ~ltk_WAM_sign, $ASA, pk_ASA_ver),
+        Out_S('14', $WAM, $ASA, <'WAM_WIT_request', pk_WAM_ver, $WAM>)
+    ]
+
+// This is a setup rule in which the ASA creates and signs an OAuth access
+// token for App. The ASA also creates a signed workload identity token for
+// GatewayA, WA1, and WAM
+rule ASA_Setup_1[role="ASA"]:
+    let
+        pk_ASA_ver = pk(~ltk_ASA_sign)
+
+        token_OAuth       = <'at+jwt', pk_ASA_ver, $ASA, $User, $App, $GatewayA, $alg_OAuth, ~timestamp, ~scope>
+
+        token_WI_GatewayA = <'wit+jwt', $ASA, $GatewayA, pk_GatewayA_ver, $alg_WI_GatewayA, ~iat_WI_GatewayA, ~exp_WI_GatewayA>
+        token_WI_WA1      = <'wit+jwt', $ASA, $WA1,     pk_WA1_ver,     $alg_WI_WA1,     ~iat_WI_WA1,     ~exp_WI_WA1>  
+        token_WI_WAM      = <'wit+jwt', $ASA, $WAM,     pk_WAM_ver,     $alg_WI_WAM,     ~iat_WI_WAM,     ~exp_WI_WAM>  
+
+        token_OAuth_sign       = sign(token_OAuth,         ~ltk_ASA_sign)
+        token_WI_GatewayA_sign = sign(token_WI_GatewayA,  ~ltk_ASA_sign)
+        token_WI_WA1_sign      = sign(token_WI_WA1,      ~ltk_ASA_sign)
+        token_WI_WAM_sign      = sign(token_WI_WAM,      ~ltk_ASA_sign)
+    in
+    [
+        !Ltk($ASA, ~ltk_ASA_sign),
+
+        In_S('12', $GatewayA, $ASA,  <'GatewayA_WIT_request', pk_GatewayA_ver, $GatewayA>),
+        In_S('13', $WA1,      $ASA,  <'WA1_WIT_request',      pk_WA1_ver,      $WA1>),
+        In_S('14', $WAM,      $ASA,  <'WAM_WIT_request',      pk_WAM_ver,      $WAM>),
+
+        Fr(~timestamp),        // timestamp of the OAuth token
+        Fr(~scope),            // scope of the token to define which resources are accessible using the token
+
+        Fr(~iat_WI_GatewayA), // issuance time for GatewayA's WI token
+        Fr(~exp_WI_GatewayA), // expiry time for GatewayA's WI token
+        Fr(~iat_WI_WA1),      // issuance time for WA1's WI token
+        Fr(~exp_WI_WA1),      // expiry time for WA1's WI token
+        Fr(~iat_WI_WAM),      // issuance time for WAM's WI token
+        Fr(~exp_WI_WAM)       // expiry time for WAM's WI token
+    ]
+  --[
+        Neq(pk_WA1_ver, pk_WAM_ver),
+        Neq(pk_WA1_ver, pk_GatewayA_ver),
+        Neq(pk_WA1_ver, pk_ASA_ver),
+        Neq(pk_WAM_ver, pk_GatewayA_ver),
+        Neq(pk_WAM_ver, pk_ASA_ver),
+        Neq(pk_ASA_ver, pk_GatewayA_ver),
+        
+        Neq($WA1, $WAM),
+        Neq($WA1, $GatewayA),
+        Neq($WA1, $ASA),
+        Neq($WAM, $GatewayA),
+        Neq($WAM, $ASA),
+        Neq($ASA, $GatewayA),
+
+        OnlyOnceV('ASA_Setup_1'),
+
+        ASIdentity($ASA)
+    ]->
+    [
+        State_ASA_1($ASA, ~ltk_ASA_sign, $GatewayA, $WA1, $WAM, pk_GatewayA_ver, pk_WA1_ver, pk_WAM_ver),
+        
+        Out_S('15', $ASA, $App,      <'App_OAuthT',            token_OAuth,       token_OAuth_sign>),
+        Out_S('16', $ASA, $GatewayA, <'GatewayA_WIT_response', token_WI_GatewayA, token_WI_GatewayA_sign>),
+        Out_S('17', $ASA, $WA1,      <'WA1_WIT_response',      token_WI_WA1,      token_WI_WA1_sign>),
+        Out_S('18', $ASA, $WAM,      <'WAM_WIT_response',      token_WI_WAM,      token_WI_WAM_sign>),
+
+        Out_S('19', $ASA, $GatewayB, <$ASA, pk_ASA_ver>),  // assumption: during setup, GatewayB gets to know ASA identity and key
+        Out_S('20', $ASA, $ASB,      <$ASA, pk_ASA_ver>),  // assumption: during setup, ASB gets to know ASA identity and key
+        Out_S('21', $ASA, $ASC,      <$ASA, pk_ASA_ver>)   // assumption: during setup, ASC gets to know ASA identity and key
+    ]
+
+// This is a setup rule in which the ASA receives
+// the identity and public key of ASB
+rule ASA_Setup_2[role="ASA"]:
+    let
+        pk_ASA_ver = pk(~ltk_ASA_sign)
+    in
+    [
+        State_ASA_1($ASA, ~ltk_ASA_sign, $GatewayA, $WA1, $WAM, pk_GatewayA_ver, pk_WA1_ver, pk_WAM_ver),
+
+        In_S('1', $ASC, $ASA, <$ASC, pk_ASC_ver>), // assumption: during setup, ASA gets to know ASC identity and key
+        In_S('11', $ASB, $ASA, <$ASB, pk_ASB_ver>)  // assumption: during setup, ASA gets to know ASB identity and key
+    ]
+  --[
+        Neq(pk_ASC_ver, pk_ASB_ver),        // check should be done by ASC but we do it here for simplicity
+
+        Neq(pk_ASC_ver, pk_ASA_ver),    
+        Neq(pk_ASC_ver, pk_GatewayA_ver),
+        Neq(pk_ASC_ver, pk_WA1_ver),
+        Neq(pk_ASC_ver, pk_WAM_ver),
+        Neq(pk_ASB_ver, pk_GatewayA_ver),
+        Neq(pk_ASB_ver, pk_WA1_ver),
+        Neq(pk_ASB_ver, pk_WAM_ver),
+        Neq(pk_ASB_ver, pk_ASA_ver),
+        
+        Neq($ASC, $ASB),                    // check should be done by ASC but we do it here for simplicity
+
+        Neq($ASC, $ASA),    
+        Neq($ASC, $GatewayA),
+        Neq($ASC, $WA1),
+        Neq($ASC, $WAM),
+        Neq($ASB, $GatewayA),
+        Neq($ASB, $WA1),
+        Neq($ASB, $WAM),
+        Neq($ASB, $ASA),
+        
+        OnlyOnceV('ASA_Setup_2')
+    ]->
+    [
+        !State_ASA_2($ASA, ~ltk_ASA_sign, $ASB)
+    ]
+
+// This is a setup rule for App to store the signed OAuth token
+rule App_Setup_1[role="App"]:
+    let
+        token_OAuth = <'at+jwt', pk_ASA_ver, $ASA, $User, $App, $GatewayA, $alg_OAuth, timestamp, scope>
+    in
+    [
+        In_S('15', $ASA, $App, <'App_OAuthT', token_OAuth, token_OAuth_sign>)
+    ]
+  --[
+        OnlyOnceV('App_Setup_1')
+    ]->
+    [
+        !State_App_1($App, token_OAuth, token_OAuth_sign)
+    ]
+
+// This is a setup rule for GatewayA to store the signed workload identity token
+rule GatewayA_Setup_2[role="GatewayA"]:
+    let
+        pk_GatewayA_ver = pk(~ltk_GatewayA_sign)
+        token_WI_GatewayA = <'wit+jwt', $ASA, $GatewayA, pk_GatewayA_ver, $alg_WI_GatewayA, iat_WI_GatewayA, exp_WI_GatewayA>
+    in
+    [
+        State_GatewayA_1($GatewayA, ~ltk_GatewayA_sign, $ASA, pk_ASA_ver),
+        In_S('16', $ASA, $GatewayA, <'GatewayA_WIT_response', token_WI_GatewayA, token_WI_GatewayA_sign>)
+    ]
+  --[
+        Eq(verify(token_WI_GatewayA_sign, token_WI_GatewayA,  pk_ASA_ver), true),
+
+        OnlyOnceV('GatewayA_Setup_2')
+    ]->
+    [
+        !State_GatewayA_2($GatewayA, ~ltk_GatewayA_sign, $ASA, pk_ASA_ver, token_WI_GatewayA, token_WI_GatewayA_sign)
+    ]
+
+// This is a setup rule for WA1 to store the signed workload identity token
+rule WA1_Setup_2[role="WA1"]:
+    let
+        pk_WA1_ver = pk(~ltk_WA1_sign)
+        token_WI_WA1 = <'wit+jwt', $ASA, $WA1, pk_WA1_ver, $alg_WI_WA1, iat_WI_WA1, exp_WI_WA1>
+    in
+    [
+        State_WA1_1($WA1, ~ltk_WA1_sign, $ASA, pk_ASA_ver),
+        In_S('17', $ASA, $WA1, <'WA1_WIT_response', token_WI_WA1, token_WI_WA1_sign>),
+        In_S('4', $GatewayB, $WA1, <$GatewayB>)   // assumption: during setup, WA1 gets to know GatewayB identity
+    ]
+  --[
+        Eq(verify(token_WI_WA1_sign, token_WI_WA1,  pk_ASA_ver), true),
+
+        OnlyOnceV('WA1_Setup_2')
+    ]->
+    [
+        !State_WA1_2($WA1, ~ltk_WA1_sign, $ASA, pk_ASA_ver, token_WI_WA1, token_WI_WA1_sign, $GatewayB)
+    ]
+
+// This is a setup rule for WAM to store the signed workload identity token
+rule WAM_Setup_2[role="WAM"]:
+    let
+        pk_WAM_ver = pk(~ltk_WAM_sign)
+        token_WI_WAM = <'wit+jwt', $ASA, $WAM, pk_WAM_ver, $alg_WI_WAM, iat_WI_WAM, exp_WI_WAM>
+    in
+    [
+        State_WAM_1($WAM, ~ltk_WAM_sign, $ASA, pk_ASA_ver),
+        In_S('18', $ASA, $WAM, <'WAM_WIT_response', token_WI_WAM, token_WI_WAM_sign>)
+    ]
+  --[
+        Eq(verify(token_WI_WAM_sign, token_WI_WAM,  pk_ASA_ver), true),
+
+        OnlyOnceV('WAM_Setup_2')
+    ]->
+    [
+        Out(<token_WI_WAM, token_WI_WAM_sign>)
+    ]
+
+
+
+// ==================== RULES FOR MODELING THE PROTOCOL ====================
+
+// App has an OAuth access token signed by ASA. In the rule, App sends
+// its request to GatewayA along with the signed OAuth access token
+rule App_1[role="App"]:
+    let
+        token_OAuth = <'at+jwt', pk_ASA_ver, $ASA, $User, $App, $GatewayA, $alg_OAuth, timestamp, scope>
+        request_payload = <~action, ~resource, ~parameters>
+    in
+    [
+        !Pk($ASA, pk_ASA_ver),
+        !State_App_1($App, token_OAuth, token_OAuth_sign),
+        
+        Fr(~action),
+        Fr(~resource),
+        Fr(~parameters)
+    ]
+  --[
+        Eq(verify(token_OAuth_sign, token_OAuth, pk_ASA_ver), true),
+
+        App_request_service($App, $GatewayA, $ASA, request_payload)
+    ]->
+    [ 
+        State_App_2(token_OAuth, request_payload),
+        Out(<'1', token_OAuth, token_OAuth_sign, request_payload>)
+    ]
+
+
+// GatewayA receives from App the request and the signed OAuth access token
+// GatewayA verifies the signature and that the token is of 'at+jwt' type 
+// (this is an implicit check). Then, GatewayA sends a token exchange request 
+// to ASA containing:
+//   - the signed OAuth access token
+//   - the request received by App
+//   - a request context
+//   - GatewayA's WIT and (freshly generated) WPT
+rule GatewayA_1[role="GatewayA"]:
+    let
+        pk_GatewayA_ver = pk(~ltk_GatewayA_sign)
+        token_WI_GatewayA = <'wit+jwt', $ASA, $GatewayA, pk_GatewayA_ver, $alg_WI_GatewayA, iat_WI_GatewayA, exp_WI_GatewayA>
+
+        token_OAuth = <'at+jwt', pk_ASA_ver, $ASA, $User, $App, $GatewayA, $alg_OAuth, timestamp, scope>
+        request_context = <~req_ip, ~authn_method, ~user_agent>
+
+        token_WP_GatewayA = <'wpt+jwt', $GatewayA, $ASA, h(token_WI_GatewayA), $alg_WP_GatewayA, ~jti_WP_GatewayA, ~iat_WP_GatewayA, ~exp_WP_GatewayA>
+        token_WP_GatewayA_sign = sign(token_WP_GatewayA, ~ltk_GatewayA_sign)
+    in
+    [
+        !State_GatewayA_2($GatewayA, ~ltk_GatewayA_sign, $ASA, pk_ASA_ver, token_WI_GatewayA, token_WI_GatewayA_sign),
+        In(<'1', token_OAuth, token_OAuth_sign, request_payload>),
+
+        Fr(~req_ip),
+        Fr(~authn_method),
+        Fr(~user_agent),
+        
+        Fr(~jti_WP_GatewayA),   // fresh value for GatewayA's WP token
+        Fr(~iat_WP_GatewayA),   // issuance time for GatewayA's WP token
+        Fr(~exp_WP_GatewayA)    // expiry time for GatewayA's WP token
+    ]
+  --[
+        Eq(verify(token_OAuth_sign, token_OAuth, pk_ASA_ver), true),
+
+        Running($GatewayA, $ASA, '1', <token_WP_GatewayA>)
+    ]->
+    [ 
+        State_GatewayA_3($GatewayA, ~ltk_GatewayA_sign, $ASA, pk_ASA_ver, token_WI_GatewayA, token_WI_GatewayA_sign, $App, request_payload, request_context),
+        Out(<'2', 
+             token_OAuth,       token_OAuth_sign, 
+             token_WI_GatewayA, token_WI_GatewayA_sign,
+             token_WP_GatewayA, token_WP_GatewayA_sign,
+             request_payload, 
+             request_context
+            >)
+    ]
+
+
+// ASA receives a token exchange request by GatewayA and verifies the 
+// signature of the three tokens it received. Then, ASA sends back to
+// GatewayA a signed transaction token
+rule ASA_1[role="ASA"]:
+    let
+        pk_ASA_ver = pk(~ltk_ASA_sign)
+
+        token_OAuth = <'at+jwt', pk_ASA_ver, $ASA, $User, $App, $GatewayA, $alg_OAuth, timestamp, scope>
+        token_WI_GatewayA = <'wit+jwt', $ASA, $GatewayA, pk_GatewayA_ver, $alg_WI_GatewayA, iat_WI_GatewayA, exp_WI_GatewayA>
+
+        token_WP_GatewayA = <'wpt+jwt', $GatewayA, $ASA, token_WI_GatewayA_hash, $alg_WP_GatewayA, jti_WP_GatewayA, iat_WP_GatewayA, exp_WP_GatewayA>
+        
+        t_ctx = request_payload
+        r_ctx = request_context
+
+        token_transactionA = <'txntoken+jwt', pk_ASA_ver, $ASA, $GatewayA, $App, <$WA1>, scope, r_ctx, t_ctx, $alg_TT, ~txnA_id, ~iat_transactionA, ~exp_transactionA>
+        token_transactionA_sign = sign(token_transactionA, ~ltk_ASA_sign)
+    in
+    [
+        !State_ASA_2($ASA, ~ltk_ASA_sign, $ASB),
+        In(<'2', 
+            token_OAuth, token_OAuth_sign, 
+            token_WI_GatewayA, token_WI_GatewayA_sign,
+            token_WP_GatewayA, token_WP_GatewayA_sign,
+            request_payload, 
+            request_context
+           >),
+           
+        Fr(~txnA_id),
+        Fr(~iat_transactionA),
+        Fr(~exp_transactionA)
+    ]
+  --[
+        Eq(verify(token_OAuth_sign,       token_OAuth,       pk_ASA_ver),      true),
+        Eq(verify(token_WI_GatewayA_sign, token_WI_GatewayA, pk_ASA_ver),      true),
+        Eq(verify(token_WP_GatewayA_sign, token_WP_GatewayA, pk_GatewayA_ver), true),
+        Eq(h(token_WI_GatewayA), token_WI_GatewayA_hash),
+        NoNonceReuseASA(jti_WP_GatewayA),                                             // no nonce reuse check
+
+        Commit($ASA, $GatewayA, '1', <token_WP_GatewayA>),
+
+        Running($ASA, $GatewayA, '2', <token_transactionA>),
+
+        ASA_response_t_token($App, $GatewayA, $ASA, $WA1, t_ctx, r_ctx)
+    ]->
+    [ 
+        Out(<'3', token_transactionA, token_transactionA_sign>)
+    ]
+
+
+// GatewayA receives the signed transaction token by ASA, verifies the signature
+// and that the token is of 'txntoken+jwt' type (this is an implicit check).
+// Then, GatewayA calls WAM sending:
+//   - the signed transaction token 
+//   - GatewayA's WIT and (freshly generated) WPT
+rule GatewayA_2[role="GatewayA"]:
+    let
+        token_transactionA = <'txntoken+jwt', pk_ASA_ver, $ASA, $GatewayA, $App, <$WA1>, scope, r_ctx, t_ctx, $alg_TT, txnA_id, iat_transactionA, exp_transactionA>
+
+        token_WP_GatewayA = <'wpt+jwt', $GatewayA, $WA1, h(token_WI_GatewayA), h(token_transactionA), $alg_WP_GatewayA, ~jti_WP_GatewayA, ~iat_WP_GatewayA, ~exp_WP_GatewayA>
+        token_WP_GatewayA_sign = sign(token_WP_GatewayA, ~ltk_GatewayA_sign)
+    in
+    [
+        State_GatewayA_3($GatewayA, ~ltk_GatewayA_sign, $ASA, pk_ASA_ver, token_WI_GatewayA, token_WI_GatewayA_sign, $App, request_payload, request_context),
+        In(<'3', token_transactionA, token_transactionA_sign>),
+
+        Fr(~jti_WP_GatewayA),   // fresh value for GatewayA's WP token
+        Fr(~iat_WP_GatewayA),   // issuance time for GatewayA's WP token
+        Fr(~exp_WP_GatewayA)    // expiry time for GatewayA's WP token
+    ]
+  --[
+        Eq(t_ctx, request_payload),
+        Eq(r_ctx, request_context),
+        
+        Eq(verify(token_transactionA_sign, token_transactionA, pk_ASA_ver), true),
+        NoNonceReuseGatewayA(txnA_id),                                            // no nonce reuse check
+
+        Commit($GatewayA, $ASA, '2', <token_transactionA>),
+
+        Running($GatewayA, $WA1, '3', <token_transactionA, token_WP_GatewayA>),
+        
+        Gateway_request_service($App, $GatewayA, $ASA, $WA1, t_ctx, r_ctx)
+    ]->
+    [ 
+        State_Gateway_4($GatewayA, ~ltk_GatewayA_sign, $ASA, $App, $WA1, scope, t_ctx, r_ctx),
+        Out(<'4', 
+             token_transactionA, token_transactionA_sign,
+             token_WI_GatewayA,  token_WI_GatewayA_sign,
+             token_WP_GatewayA,  token_WP_GatewayA_sign
+            >)
+    ]
+
+
+// WA1 receives three tokens from GatewayA (the transaction token
+// and GatewayA's WI and WP tokens). After having verified all 
+// signatures, WA1 calls ASA by sending:
+//   - a token-exchange request encapsulating the signed transaction token 
+//   - WA1's WIT and (freshly generated) WPT
+rule WA1_1[role="WA1"]:
+    let
+        pk_WA1_ver = pk(~ltk_WA1_sign)
+        token_WI_WA1 = <'wit+jwt', $ASA, $WA1, pk_WA1_ver, $alg_WI_WA1, iat_WI_WA1, exp_WI_WA1>
+
+        token_transactionA = <'txntoken+jwt', pk_ASA_ver, $ASA, $GatewayA, $App, <$WA1>, scope, r_ctx, t_ctx, $alg_TT, txnA_id, iat_transactionA, exp_transactionA>
+        
+        token_WI_GatewayA = <'wit+jwt', $ASA, $GatewayA, pk_GatewayA_ver, $alg_WI_GatewayA, iat_WI_GatewayA, exp_WI_GatewayA>
+        token_WP_GatewayA = <'wpt+jwt', $GatewayA, $WA1, token_WI_GatewayA_hash, token_transactionA_hash, $alg_WP_GatewayA, jti_WP_GatewayA, iat_WP_GatewayA, exp_WP_GatewayA>
+
+        token_WP_WA1 = <'wpt+jwt', $WA1, $ASA, h(token_WI_WA1), h(token_transactionA), $alg_WP_WA1, ~jti_WP_WA1, ~iat_WP_WA1, ~exp_WP_WA1>
+        token_WP_WA1_sign = sign(token_WP_WA1, ~ltk_WA1_sign)
+
+        token_exchange_request_A = <'token-exchange', $GatewayB, token_transactionA, token_transactionA_sign, 'txn_token', scope>
+    in
+    [
+        !State_WA1_2($WA1, ~ltk_WA1_sign, $ASA, pk_ASA_ver, token_WI_WA1, token_WI_WA1_sign, $GatewayB),
+
+        In(<'4', 
+             token_transactionA, token_transactionA_sign,
+             token_WI_GatewayA,  token_WI_GatewayA_sign,
+             token_WP_GatewayA,  token_WP_GatewayA_sign
+            >),
+
+        Fr(~jti_WP_WA1),      // fresh value for WP token
+        Fr(~iat_WP_WA1),      // issuance time for WP token
+        Fr(~exp_WP_WA1)       // expiry time for WP token
+    ]
+  --[
+        Eq(verify(token_transactionA_sign, token_transactionA, pk_ASA_ver),      true),
+        Eq(verify(token_WI_GatewayA_sign,  token_WI_GatewayA,  pk_ASA_ver),      true),
+        Eq(verify(token_WP_GatewayA_sign,  token_WP_GatewayA,  pk_GatewayA_ver), true),
+        Eq(h(token_WI_GatewayA),  token_WI_GatewayA_hash),
+        Eq(h(token_transactionA), token_transactionA_hash),
+        NoNonceReuseWA1(txnA_id),                                                     // no nonce reuse check
+        NoNonceReuseWA1(jti_WP_GatewayA),                                             // no nonce reuse check
+
+        Commit($WA1, $GatewayA, '3', <token_transactionA, token_WP_GatewayA>),
+
+        Running($WA1, $ASA, '4', <token_transactionA, token_WP_WA1>)
+    ]->
+    [ 
+        State_WA1_3($WA1, ~ltk_WA1_sign, $GatewayA, $App, $ASA, pk_ASA_ver, token_WI_WA1, token_WI_WA1_sign, $GatewayB, scope, t_ctx, r_ctx, token_transactionA),
+        Out(<'5', 
+             token_exchange_request_A,
+             token_WI_WA1, token_WI_WA1_sign,
+             token_WP_WA1, token_WP_WA1_sign
+            >)
+    ]
+
+
+// ASA receives a token exchange request by WA1 and verifies the 
+// signature of the three tokens it received (the transaction token
+// and WA1's WI and WP tokens). After having verified all signatures, 
+// ASA returns a new signed transaction AB token to WA1
+rule ASA_2[role="ASA"]:
+    let
+        pk_ASA_ver = pk(~ltk_ASA_sign)
+
+        token_transactionA = <'txntoken+jwt', pk_ASA_ver, $ASA, $GatewayA, $App, <$WA1>, scope, r_ctx, t_ctx, $alg_TT, txnA_id, iat_transactionA, exp_transactionA>
+        
+        token_WI_WA1 = <'wit+jwt', $ASA, $WA1, pk_WA1_ver, $alg_WI_WA1, iat_WI_WA1, exp_WI_WA1>
+        token_WP_WA1 = <'wpt+jwt', $WA1, $ASA, token_WI_WA1_hash, token_transactionA_hash, $alg_WP_WA1, jti_WP_WA1, iat_WP_WA1, exp_WP_WA1>
+
+        token_exchange_request_A = <'token-exchange', $GatewayB, token_transactionA, token_transactionA_sign, 'txn_token', scope>
+
+        jwt_authorization_grant_AB = <$alg_TTAB, $ASA, $ASA, $App, $ASB, ~jti_transactionAB, ~iat_transactionAB, ~exp_transactionAB, scope, txnA_id, $WA1, r_ctx, t_ctx>
+        jwt_authorization_grant_AB_sign = sign(jwt_authorization_grant_AB, ~ltk_ASA_sign)
+        token_exchange_response_A = <'urn:ietf:params:oauth:token-type:jwt', jwt_authorization_grant_AB>
+
+    in
+    [
+        !State_ASA_2($ASA, ~ltk_ASA_sign, $ASB),
+        In(<'5', 
+             token_exchange_request_A,
+             token_WI_WA1, token_WI_WA1_sign,
+             token_WP_WA1, token_WP_WA1_sign
+           >),
+           
+        Fr(~jti_transactionAB),
+        Fr(~iat_transactionAB),
+        Fr(~exp_transactionAB)
+    ]
+  --[
+        Eq(verify(token_transactionA_sign, token_transactionA, pk_ASA_ver), true),
+        Eq(verify(token_WI_WA1_sign,       token_WI_WA1,       pk_ASA_ver), true),
+        Eq(verify(token_WP_WA1_sign,       token_WP_WA1,       pk_WA1_ver), true),
+        Eq(h(token_WI_WA1),       token_WI_WA1_hash),
+        Eq(h(token_transactionA), token_transactionA_hash),
+        NoNonceReuseASA(txnA_id),                                                 // no nonce reuse check
+        NoNonceReuseASA(jti_WP_WA1),                                              // no nonce reuse check
+
+        Commit($ASA, $WA1, '4', <token_transactionA, token_WP_WA1>),
+
+        Running($ASA, $WA1, '5', <jwt_authorization_grant_AB>),
+
+        ASA_response_t_AB_token($App, $GatewayA, $ASA, $GatewayB, $ASB, $WA1, t_ctx, r_ctx)
+    ]->
+    [ 
+        Out(<'6', 
+             token_exchange_response_A,
+             jwt_authorization_grant_AB_sign
+            >)
+    ]
+
+
+// WA1 receives the signed transaction token AB from ASA, verifies the signature
+// and calls GatewayB by sending:
+//   - the signed transaction token AB
+//   - WA1's WIT and (freshly generated) WPT
+rule WA1_2[role="WA1"]:
+    let
+        pk_ASA_ver = pk(~ltk_ASA_sign)
+        token_WI_WA1 = <'wit+jwt', $ASA, $WA1, pk_WA1_ver, $alg_WI_WA1, iat_WI_WA1, exp_WI_WA1>
+        token_transactionA = <'txntoken+jwt', pk_ASA_ver, $ASA, $GatewayA, $App, <$WA1>, scope, r_ctx, t_ctx, $alg_TT, txnA_id, iat_transactionA, exp_transactionA>
+
+        jwt_authorization_grant_AB = <$alg_TTAB, $ASA, $ASA, $App, $ASB, jti_transactionAB, iat_transactionAB, exp_transactionAB, scope, txnA_id, $WA1, r_ctx, t_ctx>
+        token_exchange_response_A = <'urn:ietf:params:oauth:token-type:jwt', jwt_authorization_grant_AB>
+
+        token_WP_WA1 = <'wpt+jwt', $WA1, $GatewayB, h(token_WI_WA1), h(jwt_authorization_grant_AB), $alg_WP_WA1, ~jti_WP_WA1, ~iat_WP_WA1, ~exp_WP_WA1>
+        token_WP_WA1_sign = sign(token_WP_WA1, ~ltk_WA1_sign)
+    in
+    [
+        State_WA1_3($WA1, ~ltk_WA1_sign, $GatewayA, $App, $ASA, pk_ASA_ver, token_WI_WA1, token_WI_WA1_sign, $GatewayB, scope, t_ctx, r_ctx, token_transactionA),
+
+        In(<'6', 
+             token_exchange_response_A,
+             jwt_authorization_grant_AB_sign
+            >),
+
+        Fr(~jti_WP_WA1),      // fresh value for WP token
+        Fr(~iat_WP_WA1),      // issuance time for WP token
+        Fr(~exp_WP_WA1)       // expiry time for WP token
+    ]
+  --[
+        Eq(verify(jwt_authorization_grant_AB_sign, jwt_authorization_grant_AB, pk_ASA_ver),      true),
+        NoNonceReuseWA1(jti_transactionAB),                                                          // no nonce reuse check
+
+        Commit($WA1, $ASA, '5', <jwt_authorization_grant_AB>),
+
+        Running($WA1, $GatewayB, '6', <token_WP_WA1, jwt_authorization_grant_AB>)
+    ]->
+    [ 
+        State_WA1_4($WA1, ~ltk_WA1_sign, $GatewayA, $App, $ASA, pk_ASA_ver, token_WI_WA1, token_WI_WA1_sign, $ASB, $GatewayB, scope, t_ctx, r_ctx),
+        Out(<'7', 
+             jwt_authorization_grant_AB, jwt_authorization_grant_AB_sign,
+             token_WI_WA1, token_WI_WA1_sign,
+             token_WP_WA1, token_WP_WA1_sign
+            >)
+    ]
+
+
+// GatewayB receives from WA1 the request and the three tokens (transaction token AB, 
+// WA1_WIT, and WA1_WPT). GatewayB verifies the signatures and then sends a token 
+// exchange request to ASB containing:
+//   - the signed transaction token AB
+//   - GatewayB's WIT and (freshly generated) WPT
+rule GatewayB_1[role="GatewayB"]:
+    let
+        pk_GatewayB_ver = pk(~ltk_GatewayB_sign)
+        token_WI_GatewayB = <'wit+jwt', $ASB, $GatewayB, pk_GatewayB_ver, $alg_WI_GatewayB, iat_WI_GatewayB, exp_WI_GatewayB>
+
+        jwt_authorization_grant_AB = <$alg_TTAB, $ASA, $ASA, $App, $ASB, jti_transactionAB, iat_transactionAB, exp_transactionAB, scope, txnA_id, $WA1, r_ctx, t_ctx>
+        token_WI_WA1 = <'wit+jwt', $ASA, $WA1, pk_WA1_ver, $alg_WI_WA1, iat_WI_WA1, exp_WI_WA1>
+        token_WP_WA1 = <'wpt+jwt', $WA1, $GatewayB, token_WI_WA1_hash, jwt_authorization_grant_AB_hash, $alg_WP_WA1, jti_WP_WA1, iat_WP_WA1, exp_WP_WA1>
+
+        token_WP_GatewayB = <'wpt+jwt', $GatewayB, $ASB, h(token_WI_GatewayB), h(jwt_authorization_grant_AB), $alg_WP_GatewayB, ~jti_WP_GatewayB, ~iat_WP_GatewayB, ~exp_WP_GatewayB>
+        token_WP_GatewayB_sign = sign(token_WP_GatewayB, ~ltk_GatewayB_sign)
+    in
+    [
+        !State_GatewayB_2($GatewayB, ~ltk_GatewayB_sign, $ASB, pk_ASB_ver, $ASA, pk_ASA_ver, token_WI_GatewayB, token_WI_GatewayB_sign),
+        In(<'7', 
+             jwt_authorization_grant_AB, jwt_authorization_grant_AB_sign,
+             token_WI_WA1, token_WI_WA1_sign,
+             token_WP_WA1, token_WP_WA1_sign
+            >),
+
+        Fr(~jti_WP_GatewayB),   // fresh value for GatewayB's WP token
+        Fr(~iat_WP_GatewayB),   // issuance time for GatewayB's WP token
+        Fr(~exp_WP_GatewayB)    // expiry time for GatewayB's WP token
+    ]
+  --[
+        Eq(verify(jwt_authorization_grant_AB_sign, jwt_authorization_grant_AB, pk_ASA_ver),   true),
+        Eq(verify(token_WI_WA1_sign,        token_WI_WA1, pk_ASA_ver),          true),
+        Eq(verify(token_WP_WA1_sign,        token_WP_WA1, pk_WA1_ver),          true),
+        Eq(h(token_WI_WA1),         token_WI_WA1_hash),
+        Eq(h(jwt_authorization_grant_AB),  jwt_authorization_grant_AB_hash),
+        NoNonceReuseGatewayB(jti_WP_WA1),                                                          // no nonce reuse check
+
+        Commit($GatewayB, $WA1, '6', <token_WP_WA1, jwt_authorization_grant_AB>),
+
+        Running($GatewayB, $ASB, '7', <token_WP_GatewayB, jwt_authorization_grant_AB>)
+    ]->
+    [ 
+        State_GatewayB_3($GatewayB, ~ltk_GatewayB_sign, $WA1, $ASB, pk_ASB_ver, $ASA, pk_ASA_ver, token_WI_GatewayB, token_WI_GatewayB_sign, $App, r_ctx, t_ctx, scope),
+        Out(<'8', 
+             jwt_authorization_grant_AB,   jwt_authorization_grant_AB_sign,
+             token_WI_GatewayB,     token_WI_GatewayB_sign,
+             token_WP_GatewayB,     token_WP_GatewayB_sign
+            >)
+    ]
+
+
+// ASB receives a token exchange request by GatewayB and verifies the 
+// signature of the three tokens it received. Then, ASB sends back to
+// GatewayB a signed transaction token
+rule ASB_1[role="ASB"]:
+    let
+        pk_ASB_ver = pk(~ltk_ASB_sign)
+
+        token_WI_GatewayB   = <'wit+jwt', $ASB, $GatewayB, pk_GatewayB_ver, $alg_WI_GatewayB, iat_WI_GatewayB, exp_WI_GatewayB>
+        jwt_authorization_grant_AB = <$alg_TTAB, $ASA, $ASA, $App, $ASB, jti_transactionAB, iat_transactionAB, exp_transactionAB, scope, txnA_id, $WA1, r_ctx, t_ctx>
+        token_WP_GatewayB   = <'wpt+jwt', $GatewayB, $ASB, token_WI_GatewayB_hash, jwt_authorization_grant_AB_hash, $alg_WP_GatewayB, jti_WP_GatewayB, iat_WP_GatewayB, exp_WP_GatewayB>
+
+        token_transactionB = <'txntoken+jwt', pk_ASB_ver, $ASB, <$WA1, $GatewayB>, $App, <$WB1>, scope, r_ctx, t_ctx, $alg_TTB, ~txnB_id, ~iat_transactionB, ~exp_transactionB>
+        token_transactionB_sign = sign(token_transactionB, ~ltk_ASB_sign)
+    in
+    [
+        !State_ASB_1($ASB, ~ltk_ASB_sign, $ASA, pk_ASA_ver, $GatewayB, $WB1),
+        In(<'8',
+             jwt_authorization_grant_AB,   jwt_authorization_grant_AB_sign,
+             token_WI_GatewayB,     token_WI_GatewayB_sign,
+             token_WP_GatewayB,     token_WP_GatewayB_sign
+            >),
+           
+        Fr(~txnB_id),
+        Fr(~iat_transactionB),
+        Fr(~exp_transactionB)
+    ]
+  --[
+        
+        Eq(verify(token_WI_GatewayB_sign,   token_WI_GatewayB,   pk_ASB_ver),      true),
+        Eq(verify(token_WP_GatewayB_sign,   token_WP_GatewayB,   pk_GatewayB_ver), true),
+        Eq(verify(jwt_authorization_grant_AB_sign, jwt_authorization_grant_AB, pk_ASA_ver),      true),
+        Eq(h(token_WI_GatewayB), token_WI_GatewayB_hash),
+        Eq(h(jwt_authorization_grant_AB), jwt_authorization_grant_AB_hash),
+        NoNonceReuseASB(jti_WP_GatewayB),                                             // no nonce reuse check
+        NoNonceReuseASB(jti_transactionAB),                                           // no nonce reuse check
+    
+        Commit($ASB, $GatewayB, '7', <token_WP_GatewayB, jwt_authorization_grant_AB>),
+
+        Running($ASB, $GatewayB, '8', <token_transactionB>),
+
+        ASB_response_t_token($App, $GatewayB, $ASB, $ASA, $WB1, $WA1, t_ctx, r_ctx)
+    ]->
+    [ 
+        Out(<'9', token_transactionB, token_transactionB_sign>)
+    ]
+
+
+// GatewayB receives the signed transaction token by ASB, verifies the signature
+// and that the token is of 'txntoken+jwt' type (this is an implicit check).
+// Then, GatewayB calls WB1 sending:
+//   - the signed transaction token 
+//   - GatewayB's WIT and (freshly generated) WPT
+rule GatewayB_2[role="GatewayB"]:
+    let
+        pk_GatewayB_ver = pk(~ltk_GatewayB_sign)
+        token_WI_GatewayB = <'wit+jwt', $ASB, $GatewayB, pk_GatewayB_ver, $alg_WI_GatewayB, iat_WI_GatewayB, exp_WI_GatewayB>
+
+        token_transactionB = <'txntoken+jwt', pk_ASB_ver, $ASB, <$WA1, $GatewayB>, $App, <$WB1>, scope, r_ctx, t_ctx, $alg_TTB, txnB_id, iat_transactionB, exp_transactionB>
+
+        token_WP_GatewayB = <'wpt+jwt', $GatewayB, $WB1, h(token_WI_GatewayB), h(token_transactionB), $alg_WP_Gateway, ~jti_WP_GatewayB, ~iat_WP_GatewayB, ~exp_WP_GatewayB>
+        token_WP_GatewayB_sign = sign(token_WP_GatewayB, ~ltk_GatewayB_sign)
+    in
+    [
+        State_GatewayB_3($GatewayB, ~ltk_GatewayB_sign, $WA1, $ASB, pk_ASB_ver, $ASA, pk_ASA_ver, token_WI_GatewayB, token_WI_GatewayB_sign, $App, r_ctx, t_ctx, scope),
+        In(<'9', token_transactionB, token_transactionB_sign>),
+
+        Fr(~jti_WP_GatewayB),   // fresh value for GatewayB's WP token
+        Fr(~iat_WP_GatewayB),   // issuance time for GatewayB's WP token
+        Fr(~exp_WP_GatewayB)    // expiry time for GatewayB's WP token
+    ]
+  --[
+        Eq(verify(token_transactionB_sign, token_transactionB, pk_ASB_ver), true),
+        NoNonceReuseGatewayB(txnB_id),                                            // no nonce reuse check
+
+        Commit($GatewayB, $ASB, '8', <token_transactionB>),
+
+        Running($GatewayB, $WB1, '9', <token_transactionB, token_WP_GatewayB>)
+    ]->
+    [ 
+        State_GatewayB_4($GatewayB, ~ltk_GatewayB_sign, $ASB, pk_ASB_ver, $ASA, $WB1, $WA1, pk_ASA_ver, token_WI_GatewayB, token_WI_GatewayB_sign, $App, r_ctx, t_ctx, scope),
+        Out(<'10', 
+             token_transactionB, token_transactionB_sign,
+             token_WI_GatewayB, token_WI_GatewayB_sign,
+             token_WP_GatewayB, token_WP_GatewayB_sign
+            >)
+    ]
+
+
+// WB1 receives three tokens from GatewayB (the transaction token B
+// and GatewayB's WI and WP tokens). After having verified all 
+// signatures, WB1 returns the application response to WB1
+rule WB1_1[role="WB1"]:
+    let
+        pk_WB1_ver = pk(~ltk_WB1_sign)
+        token_WI_WB1 = <'wit+jwt', $ASB, $WB1, pk_WB1_ver, $alg_WI_WB1, iat_WI_WB1, exp_WI_WB1>
+
+        token_WI_GatewayB  = <'wit+jwt', $ASB, $GatewayB, pk_GatewayB_ver, $alg_WI_GatewayB, iat_WI_GatewayB, exp_WI_GatewayB>
+        token_transactionB = <'txntoken+jwt', pk_ASB_ver, $ASB, <$WA1, $GatewayB>, $App, <$WB1>, scope, r_ctx, t_ctx, $alg_TTB, txnB_id, iat_transactionB, exp_transactionB>
+        token_WP_GatewayB  = <'wpt+jwt', $GatewayB, $WB1, token_WI_GatewayB_hash, token_transactionB_hash, $alg_WP_Gateway, jti_WP_GatewayB, iat_WP_GatewayB, exp_WP_GatewayB>
+
+        application_response_WB1 = logic_WB1(scope, t_ctx)
+
+    in
+    [
+        !State_WB1_2($WB1, ~ltk_WB1_sign, $ASB, pk_ASB_ver, token_WI_WB1, token_WI_WB1_sign),
+
+        In(<'10', 
+             token_transactionB, token_transactionB_sign,
+             token_WI_GatewayB, token_WI_GatewayB_sign,
+             token_WP_GatewayB, token_WP_GatewayB_sign
+            >)
+    ]
+  --[
+        Eq(verify(token_WI_GatewayB_sign,  token_WI_GatewayB,  pk_ASB_ver),      true),
+        Eq(verify(token_WP_GatewayB_sign,  token_WP_GatewayB,  pk_GatewayB_ver), true),
+        Eq(verify(token_transactionB_sign, token_transactionB, pk_ASB_ver),      true),
+        Eq(h(token_WI_GatewayB),  token_WI_GatewayB_hash),
+        Eq(h(token_transactionB), token_transactionB_hash),
+        NoNonceReuseWB1(jti_WP_GatewayB),                                             // no nonce reuse check
+        NoNonceReuseWB1(txnB_id),                                                     // no nonce reuse check
+        
+        Commit($WB1, $GatewayB, '9', <token_transactionB, token_WP_GatewayB>),
+
+        WB1_response_service($App, $GatewayB, $ASB, $WA1, $WB1, t_ctx, r_ctx)
+    ]->
+    [ 
+        Out(<'11', application_response_WB1>)
+    ]
+
+
+// GatewayB receives and then forwards to WA1 the 
+// application response received from WB1
+rule GatewayB_3[role="GatewayB"]:
+    let
+        application_response_GatewayB = logic_GatewayB(application_response_WB1)
+    in
+    [
+        State_GatewayB_4($GatewayB, ~ltk_GatewayB_sign, $ASB, pk_ASB_ver, $ASA, $WB1, $WA1, pk_ASA_ver, token_WI_GatewayB, token_WI_GatewayB_sign, $App, r_ctx, t_ctx, scope),
+        In(<'11', application_response_WB1>)
+    ]
+  --[
+        Eq(logic_WB1(scope, t_ctx), application_response_WB1),  // does not alter the security analysis,
+                                                                // it just guides the return value
+
+        GatewayB_response_service($App, $GatewayA, $GatewayB, $ASB, $ASA, $WB1, $WA1, t_ctx, r_ctx)
+    ]->
+    [
+        Out(<'12', application_response_GatewayB>)
+    ]
+
+
+// WA1 receives and then forwards to GatewayA the 
+// application response received from GatewayB
+rule WA1_3[role="WA1"]:
+    let
+        application_response_WA1 = logic_WA1(application_response_GatewayB)
+    in
+    [
+        State_WA1_4($WA1, ~ltk_WA1_sign, $GatewayA, $App, $ASA, pk_ASA_ver, token_WI_WA1, token_WI_WA1_sign, $ASB, $GatewayB, scope, t_ctx, r_ctx),
+        In(<'12', application_response_GatewayB>)
+    ]
+  --[
+        Eq(logic_GatewayB(logic_WB1(scope, t_ctx)), application_response_GatewayB),  // does not alter the security analysis,
+                                                                                    // it just guides the return value
+
+        WA1_response_service($App, $GatewayA, $ASA, $ASB, $WA1, $GatewayB, t_ctx, r_ctx)
+    ]->
+    [
+        Out(<'13', application_response_WA1>)
+    ]
+
+
+// GatewayA receives and then forwards to App the 
+// application response received from WA1
+rule GatewayA_3[role="GatewayA"]:
+    let
+        application_response_GatewayA = logic_GatewayA(application_response_WA1)
+    in
+    [
+        State_Gateway_4($GatewayA, ~ltk_GatewayA_sign, $ASA, $App, $WA1, scope, t_ctx, r_ctx),
+        In(<'13', application_response_WA1>)
+    ]
+  --[
+        Eq(logic_WA1(logic_GatewayB(logic_WB1(scope, t_ctx))), application_response_WA1),  // does not alter the security analysis,
+                                                                                           // it just guides the return value
+
+        GatewayA_response_service($App, $GatewayA, $ASA, $WA1, t_ctx, r_ctx)
+    ]->
+    [
+        Out(<'14', application_response_GatewayA>)
+    ]
+
+
+// App receives the application response from GatewayA
+rule App_2[role="App"]:
+    let
+        token_OAuth = <'at+jwt', pk_ASA_ver, $ASA, $User, $App, $GatewayA, $alg_OAuth, timestamp, scope>
+        request_payload = <~action, ~resource, ~parameters>
+    in
+    [
+        State_App_2(token_OAuth, request_payload),
+        In(<'14', application_response_GatewayA>)
+    ]
+  --[
+        // does not alter the security analysis, it just guides the return value
+        Eq(logic_GatewayA(logic_WA1(logic_GatewayB(logic_WB1(scope, request_payload)))), application_response_GatewayA),
+
+        App_received_response($App, $GatewayA, $ASA, request_payload)
+    ]->
+    [
+    ]
+
+// ASC receives and processes a token exchange request.
+// Ideally, this rule should never execute
+rule ASC_1[role="ASC"]:
+    let
+        // removed checks on WIT and WPT to simplify the analyis (it is conservative anyway)
+        jwt_authorization_grant = <$alg, $ASA, $ASA, $sub, $ASC, jti, iat, exp, scope, txn_id, $req_wl, r_ctx, t_ctx>
+    in
+    [
+        !State_ASC_2($ASC, ~ltk_ASC_sign, $ASA, pk_ASA_ver, $ASB, pk_ASB_ver),
+        In(<jwt_authorization_grant, jwt_authorization_grant_sign>)
+    ]
+  --[
+        Eq(verify(jwt_authorization_grant_sign, jwt_authorization_grant, pk_ASA_ver), true),
+    
+        Commit_allowing_ASB_leak($ASC, $ASA, jwt_authorization_grant)
+    ]->
+    [
+    ]
+
+
+
+
+
+/* _____ _____ _____ _____ Lemmas and restrictions _____ _____ _____ _____ */
+
+// Consider only those traces of the protocol in which signatures
+// are correctly verified with the following equality restriction
+// and hashes in WP tokens correspond to WI and transaction tokens
+restriction Equality:
+"All x y #i. Eq(x,y) @ #i ==> x = y"
+
+// Consider only those traces of the protocol in which each entity
+// has different key pairs
+restriction Inequality:
+"All x #i. Neq(x,x) @ #i ==> F"
+
+// Consider only those traces of the protocol in which the setup
+// occurs only once
+restriction OnlyOnceV:
+"All #i #j x. OnlyOnceV(x)@#i & OnlyOnceV(x)@#j ==> #i = #j"
+
+// Enforce the fact that ASA, ASB, GatewayA, GatewayB, WA1, and 
+// WB1 check whether they receive duplicate nonces; if so, abort 
+// the protocol
+restriction NoNonceReuseASA:
+"All #i #j x. NoNonceReuseASA(x)@#i & NoNonceReuseASA(x)@#j ==> #i = #j"
+
+restriction NoNonceReuseASB:
+"All #i #j x. NoNonceReuseASB(x)@#i & NoNonceReuseASB(x)@#j ==> #i = #j"
+
+restriction NoNonceReuseGatewayA:
+"All #i #j x. NoNonceReuseGatewayA(x)@#i & NoNonceReuseGatewayA(x)@#j ==> #i = #j"
+
+restriction NoNonceReuseGatewayB:
+"All #i #j x. NoNonceReuseGatewayB(x)@#i & NoNonceReuseGatewayB(x)@#j ==> #i = #j"
+
+restriction NoNonceReuseWA1:
+"All #i #j x. NoNonceReuseWA1(x)@#i & NoNonceReuseWA1(x)@#j ==> #i = #j"
+
+restriction NoNonceReuseWB1:
+"All #i #j x. NoNonceReuseWB1(x)@#i & NoNonceReuseWB1(x)@#j ==> #i = #j"
+
+// sanity check (check whether the last rules for each principal executed)
+// ASB_Setup_1 must execute before other rules
+lemma sanity_check_setup:
+  exists-trace 
+    "
+        Ex #i0 #i1 #i2 #i3 #i4 #i5 #i6 #i7 #i8 #i9
+        .
+            OnlyOnceV('ASB_Setup_1') @ #i0
+            &
+            OnlyOnceV('ASC_Setup_2') @ #i1
+            &
+            OnlyOnceV('ASA_Setup_2') @ #i2
+            &
+            OnlyOnceV('App_Setup_1') @ #i3
+            &
+            OnlyOnceV('WB1_Setup_2') @ #i4
+            &
+            OnlyOnceV('WBM_Setup_2') @ #i5
+            &
+            OnlyOnceV('GatewayB_Setup_2') @ #i6
+            &
+            OnlyOnceV('WA1_Setup_2') @ #i7
+            &
+            OnlyOnceV('WAM_Setup_2') @ #i8
+            &
+            OnlyOnceV('GatewayA_Setup_2') @ #i9
+            &
+            i0 < i1 & i0 < i2 & i0 < i3 & i0 < i4 & i0 < i5 & i0 < i6 & i0 < i7 & i0 < i8 & i0 < i9
+    "
+
+// sanity check (check whether the last rules for each principal executed)
+lemma sanity_check_whole_protocol:
+  exists-trace 
+    "
+        Ex App GatewayA GatewayB ASB ASA WA1 WB1 t_ctx r_ctx #i1 #i2 #i3 #i4 #i5 #i6 #i7
+        .
+            App_received_response(App, GatewayA, ASA, t_ctx) @ #i7
+            &
+            GatewayA_response_service(App, GatewayA, ASA, WA1, t_ctx, r_ctx) @ #i6
+            &
+            WA1_response_service(App, GatewayA, ASA, ASB, WA1, GatewayB, t_ctx, r_ctx) @ #i5
+            &
+            GatewayB_response_service(App, GatewayA, GatewayB, ASB, ASA, WB1, WA1, t_ctx, r_ctx) @ #i4
+            &
+            WB1_response_service(App, GatewayB, ASB, WA1, WB1, t_ctx, r_ctx) @ #i3
+            &
+            ASB_response_t_token(App, GatewayB, ASB, ASA, WB1, WA1, t_ctx, r_ctx) @ #i2
+            &
+            ASA_response_t_AB_token(App, GatewayA, ASA, GatewayB, ASB, WA1, t_ctx, r_ctx) @ #i1
+            &
+            i1 < i2 & i2 < i3 & i3 < i4 & i4 < i5 & i5 < i6 & i6 < i7
+            &
+            not(Ex #r. At_least_one_key_was_leaked() @ r)
+    "
+
+// There is no trace in which ASA and ASC are 
+// authorization servers in which ASC
+// accepted a transaction token from ASA (or
+// ASA's private key has been leaked to the attacker)
+lemma no_trace_asc_accepts_jwt_authorization_grant_AB:
+    "
+        All ASC ASA #i #l
+        .
+            ASIdentity(ASA) @ #i
+            &
+            ASIdentity(ASC) @ #l
+            ==>
+            not (Ex t #r . Commit_allowing_ASB_leak(ASC, ASA, t) @ #r )
+            |
+            (Ex #r . LtkReveal(ASA) @ #r)
+    "
+
+// Tamarin template non-injective agreement with the
+// addition of the "n" symbol for ordering (only for
+// simplifying Tamarin search). naturally, commit and 
+// running action facts consider only fresh and
+// cryptographically relevant parts of messages
+lemma noninjective_agreement:
+    "
+        All A B n t #i
+        .
+            Commit(A, B, n, t) @ #i
+            ==> 
+            (
+                Ex #j
+                .
+                    Running(B, A, n, t) @ #j
+                    &                               // modified (added) wrt Tamarin template
+                    j < i                           // modified (added) wrt Tamarin template
+            )
+            | 
+            (
+                Ex #r. LtkReveal(A) @ #r            // modified 
+                                                    // - removed Honest() action fact wrt Tamarin template
+                                                    // - tightened LtkReveal to the specific claimed identities
+            )
+            | 
+            (
+                Ex #r. LtkReveal(B) @ #r            // modified 
+                                                    // - removed Honest() action fact wrt Tamarin template
+                                                    // - tightened LtkReveal to the specific claimed identities
+            )
+            | 
+            (
+                Ex AS #i #r                         // added to consider the leakage of an AS's key
+                .                                   // (if an AS's key leaks, of course we cannot
+                    ASIdentity(AS) @ #r             // have any agreement)
+                    &
+                    LtkReveal(AS) @ #i
+            )
+    "
+
+// Tamarin template injective agreement with the
+// addition of the "n" symbol for ordering (only for
+// simplifying Tamarin search). naturally, commit and 
+// running action facts consider only fresh and
+// cryptographically relevant parts of messages
+lemma injective_agreement:
+    "
+        All A B t n #i
+        .
+            Commit(A, B, n, t) @ #i
+            ==>
+            (
+                Ex #j
+                . 
+                    Running(B, A, n, t) @ #j
+                    &
+                    j < i
+                    & 
+                    not (
+                            Ex A2 B2 n2 #i2
+                            .
+                                Commit(A2, B2, n2, t) @ #i2
+                                &
+                                not (#i2 = #i)
+                        )
+            )
+            | 
+            (
+                Ex #r. LtkReveal(A) @ #r            // modified 
+                                                    // - removed Honest() action fact wrt Tamarin template
+                                                    // - tightened LtkReveal to the specific claimed identities
+            )
+            | 
+            (
+                Ex #r. LtkReveal(B) @ #r            // modified 
+                                                    // - removed Honest() action fact wrt Tamarin template
+                                                    // - tightened LtkReveal to the specific claimed identities
+            )
+            | 
+            (
+                Ex AS #i #r                         // added to consider the leakage of an AS's key
+                .                                   // (if an AS's key leaks, of course we cannot
+                    ASIdentity(AS) @ #r             // have any agreement)
+                    &
+                    LtkReveal(AS) @ #i
+            )
+    "
+
+
+
+// Step 5 – "end"
+end

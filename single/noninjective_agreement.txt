@@ -1,0 +1,322 @@
+lemma noninjective_agreement:
+  all-traces
+  "∀ A B t #i.
+         (Commit( A, B, t ) @ #i) ⇒
+         ((((∃ #j. (Running( B, A, t ) @ #j) ∧ (#j < #i)) ∨
+            (∃ #r. LtkReveal( A ) @ #r)) ∨
+           (∃ #r. LtkReveal( B ) @ #r)) ∨
+          (∃ AS #i.1 #r.
+            (ASIdentity( AS ) @ #r) ∧ (LtkReveal( AS ) @ #i.1)))"
+edit lemma or delete lemma
+simplify
+solve( Commit( A, B, t ) @ #i )
+  case AS_1
+  solve( !State_AS_1( $AS, ~ltkAS_sign ) ▶₀ #i )
+    case AS_Setup_1
+    solve( !KU( sign(<'at+jwt', pk(~ltkAS_sign), $AS,
+                      $User, $App, $Gateway, $alg_OAuth, timestamp, scope>,
+                     ~ltkAS_sign)
+           ) @ #vk.27 )
+      case App_1
+      solve( !KU( sign(<'wit+jwt', $AS, $Gateway, pk(x),
+                        $alg_WI_Gateway, iat_WI_Gateway, exp_WI_Gateway>,
+                       ~ltkAS_sign)
+             ) @ #vk.39 )
+        case Gateway_1
+        solve( !KU( sign(<'wpt+jwt', $Gateway, $AS,
+                          h(<'wit+jwt', $AS, $Gateway, pk(~ltkGateway_sign),
+                             $alg_WI_Gateway, ~iat_WI_Gateway, ~exp_WI_Gateway>),
+                          $alg_WP_Gateway, jti_WP_Gateway, iat_WP_Gateway, exp_WP_Gateway
+                         >,
+                         ~ltkGateway_sign)
+               ) @ #vk.55 )
+          case Gateway_1
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~ltkGateway_sign ) @ #vk.74 )
+            case Reveal_LTK
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Gateway_2
+        solve( !KU( sign(<'wpt+jwt', $Gateway, $AS,
+                          h(<'wit+jwt', $AS, $Gateway, pk(~ltkGateway_sign),
+                             $alg_WI_Gateway, ~iat_WI_Gateway, ~exp_WI_Gateway>),
+                          $alg_WP_Gateway, jti_WP_Gateway, iat_WP_Gateway, exp_WP_Gateway
+                         >,
+                         ~ltkGateway_sign)
+               ) @ #vk.58 )
+          case Gateway_1
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~ltkGateway_sign ) @ #vk.104 )
+            case Reveal_LTK
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case W1_1
+        by contradiction /* from formulas */
+      next
+        case W3_Setup_2
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~ltkAS_sign ) @ #vk.55 )
+          case Reveal_LTK
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~ltkAS_sign ) @ #vk.55 )
+        case Reveal_LTK
+        by contradiction /* from formulas */
+      qed
+    qed
+  qed
+next
+  case Gateway_2
+  solve( State_Gateway_3( $Gateway, ~ltkGateway_sign, $AS, pk(x),
+                          token_WI_Gateway, token_WI_Gateway_sign, $App, request_payload,
+                          r_ctx
+         ) ▶₀ #i )
+    case Gateway_1
+    solve( !KU( sign(<'txntoken+jwt', pk(~ltk), $AS,
+                      $Gateway, $App, <$W1, $W2>, scope,
+                      <~req_ip, ~authn_method, ~user_agent>, request_payload,
+                      $alg_TT, txn_id, iat_transaction, exp_transaction>,
+                     ~ltk)
+           ) @ #vk.35 )
+      case AS_1
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~ltk ) @ #vk.53 )
+        case Reveal_LTK
+        by contradiction /* from formulas */
+      qed
+    qed
+  qed
+next
+  case W1_1
+  solve( !State_W1_2( $W1, ~ltkW1_sign, $AS, pk(x),
+                      <'wit+jwt', $AS, $W1, pk(~ltkW1_sign), $alg_WI_W1,
+                       iat_WI_W1, exp_WI_W1>,
+                      token_WI_W1_sign
+         ) ▶₀ #i )
+    case W1_Setup_2
+    solve( !KU( sign(<'txntoken+jwt', pk(~ltk), $AS,
+                      $Gateway, $App, <$W1, $W2>, scope, r_ctx, t_ctx, $alg_TT,
+                      txn_id, iat_transaction, exp_transaction>,
+                     ~ltk)
+           ) @ #vk.37 )
+      case AS_1
+      solve( !KU( sign(<'wit+jwt', $AS, $Gateway, pk(x),
+                        $alg_WI_Gateway, iat_WI_Gateway, exp_WI_Gateway>,
+                       ~ltk)
+             ) @ #vk.60 )
+        case Gateway_1
+        solve( !KU( sign(<'wpt+jwt', $Gateway, $W1,
+                          h(<'wit+jwt', $AS, $Gateway, pk(~ltkGateway_sign),
+                             $alg_WI_Gateway, ~iat_WI_Gateway, ~exp_WI_Gateway>),
+                          h(<'txntoken+jwt', pk(~ltk), $AS, $Gateway, $App,
+                             <$W1, $W2>, scope, r_ctx, t_ctx, $alg_TT, ~txn_id,
+                             ~iat_transaction, ~exp_transaction>),
+                          $alg_WP_Gateway, jti_WP_Gateway, iat_WP_Gateway, exp_WP_Gateway
+                         >,
+                         ~ltkGateway_sign)
+               ) @ #vk.83 )
+          case Gateway_2
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~ltkGateway_sign ) @ #vk.128 )
+            case Reveal_LTK
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Gateway_2
+        solve( !KU( sign(<'wpt+jwt', $Gateway, $W1,
+                          h(<'wit+jwt', $AS, $Gateway, pk(~ltkGateway_sign),
+                             $alg_WI_Gateway, ~iat_WI_Gateway, ~exp_WI_Gateway>),
+                          h(<'txntoken+jwt', pk(~ltk), $AS, $Gateway, $App,
+                             <$W1, $W2>, scope, r_ctx, t_ctx, $alg_TT, ~txn_id,
+                             ~iat_transaction, ~exp_transaction>),
+                          $alg_WP_Gateway, jti_WP_Gateway, iat_WP_Gateway, exp_WP_Gateway
+                         >,
+                         ~ltkGateway_sign)
+               ) @ #vk.87 )
+          case Gateway_2
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~ltkGateway_sign ) @ #vk.157 )
+            case Reveal_LTK
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case W1_1
+        solve( !KU( sign(<'wpt+jwt', $Gateway, $Gateway,
+                          h(<'wit+jwt', $AS, $Gateway, pk(~ltkW1_sign),
+                             $alg_WI_Gateway, ~iat_WI_W1, ~exp_WI_W1>),
+                          h(<'txntoken+jwt', pk(~ltk), $AS, $Gateway, $App,
+                             <$Gateway, $W2>, scope, r_ctx, t_ctx, $alg_TT, ~txn_id,
+                             ~iat_transaction, ~exp_transaction>),
+                          $alg_WP_Gateway, jti_WP_Gateway, iat_WP_Gateway, exp_WP_Gateway
+                         >,
+                         ~ltkW1_sign)
+               ) @ #vk.88 )
+          case W1_1
+          by contradiction /* cyclic */
+        next
+          case c_sign
+          solve( !KU( ~ltkW1_sign ) @ #vk.164 )
+            case Reveal_LTK
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case W3_Setup_2
+        solve( !KU( sign(<'wpt+jwt', $Gateway, $W1,
+                          h(<'wit+jwt', $AS, $Gateway, pk(~ltkW3_sign),
+                             $alg_WI_Gateway, ~iat_WI_W3, ~exp_WI_W3>),
+                          h(<'txntoken+jwt', pk(~ltk), $AS, $Gateway, $App,
+                             <$W1, $W2>, scope, r_ctx, t_ctx, $alg_TT, ~txn_id,
+                             ~iat_transaction, ~exp_transaction>),
+                          $alg_WP_Gateway, jti_WP_Gateway, iat_WP_Gateway, exp_WP_Gateway
+                         >,
+                         ~ltkW3_sign)
+               ) @ #vk.80 )
+          case c_sign
+          solve( !KU( ~ltkW3_sign ) @ #vk.109 )
+            case Reveal_LTK
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case c_sign
+        solve( !KU( ~ltk ) @ #vk.109 )
+          case Reveal_LTK
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~ltk ) @ #vk.63 )
+        case Reveal_LTK
+        by contradiction /* from formulas */
+      qed
+    qed
+  qed
+next
+  case W2_1
+  solve( !State_W2_2( $W2, ~ltkW2_sign, $AS, pk(x) ) ▶₀ #i )
+    case W2_Setup_2
+    solve( !KU( sign(<'txntoken+jwt', pk(~ltk), $AS,
+                      $Gateway, $App, <$W1, $W2>, scope, r_ctx, t_ctx, $alg_TT,
+                      txn_id, iat_transaction, exp_transaction>,
+                     ~ltk)
+           ) @ #vk.37 )
+      case AS_1
+      solve( !KU( sign(<'wit+jwt', $AS, $W1, pk(x),
+                        $alg_WI_W1, iat_WI_W1, exp_WI_W1>,
+                       ~ltk)
+             ) @ #vk.60 )
+        case Gateway_1
+        solve( !KU( sign(<'wpt+jwt', $W1, $W2,
+                          h(<'wit+jwt', $AS, $W1, pk(~ltkGateway_sign),
+                             $alg_WI_Gateway, ~iat_WI_Gateway, ~exp_WI_Gateway>),
+                          h(<'txntoken+jwt', pk(~ltk), $AS, $Gateway, $App,
+                             <$W1, $W2>, scope, r_ctx, t_ctx, $alg_TT, ~txn_id,
+                             ~iat_transaction, ~exp_transaction>),
+                          $alg_WP_W1, jti_WP_W1, iat_WP_W1, exp_WP_W1>,
+                         ~ltkGateway_sign)
+               ) @ #vk.83 )
+          case Gateway_2
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~ltkGateway_sign ) @ #vk.128 )
+            case Reveal_LTK
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Gateway_2
+        solve( !KU( sign(<'wpt+jwt', $W1, $W2,
+                          h(<'wit+jwt', $AS, $W1, pk(~ltkGateway_sign),
+                             $alg_WI_Gateway, ~iat_WI_Gateway, ~exp_WI_Gateway>),
+                          h(<'txntoken+jwt', pk(~ltk), $AS, $Gateway, $App,
+                             <$W1, $W2>, scope, r_ctx, t_ctx, $alg_TT, ~txn_id,
+                             ~iat_transaction, ~exp_transaction>),
+                          $alg_WP_W1, jti_WP_W1, iat_WP_W1, exp_WP_W1>,
+                         ~ltkGateway_sign)
+               ) @ #vk.87 )
+          case Gateway_2
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~ltkGateway_sign ) @ #vk.157 )
+            case Reveal_LTK
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case W1_1
+        solve( !KU( sign(<'wpt+jwt', $W1, $W2,
+                          h(<'wit+jwt', $AS, $W1, pk(~ltkW1_sign), $alg_WI_W1,
+                             ~iat_WI_W1, ~exp_WI_W1>),
+                          h(<'txntoken+jwt', pk(~ltk), $AS, $Gateway, $App,
+                             <$W1, $W2>, scope, r_ctx, t_ctx, $alg_TT, ~txn_id,
+                             ~iat_transaction, ~exp_transaction>),
+                          $alg_WP_W1, jti_WP_W1, iat_WP_W1, exp_WP_W1>,
+                         ~ltkW1_sign)
+               ) @ #vk.88 )
+          case W1_1
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~ltkW1_sign ) @ #vk.166 )
+            case Reveal_LTK
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case W3_Setup_2
+        solve( !KU( sign(<'wpt+jwt', $W1, $W2,
+                          h(<'wit+jwt', $AS, $W1, pk(~ltkW3_sign), $alg_WI_W1,
+                             ~iat_WI_W3, ~exp_WI_W3>),
+                          h(<'txntoken+jwt', pk(~ltk), $AS, $Gateway, $App,
+                             <$W1, $W2>, scope, r_ctx, t_ctx, $alg_TT, ~txn_id,
+                             ~iat_transaction, ~exp_transaction>),
+                          $alg_WP_W1, jti_WP_W1, iat_WP_W1, exp_WP_W1>,
+                         ~ltkW3_sign)
+               ) @ #vk.80 )
+          case c_sign
+          solve( !KU( ~ltkW3_sign ) @ #vk.109 )
+            case Reveal_LTK
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case c_sign
+        solve( !KU( ~ltk ) @ #vk.109 )
+          case Reveal_LTK
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~ltk ) @ #vk.63 )
+        case Reveal_LTK
+        by contradiction /* from formulas */
+      qed
+    qed
+  qed
+qed

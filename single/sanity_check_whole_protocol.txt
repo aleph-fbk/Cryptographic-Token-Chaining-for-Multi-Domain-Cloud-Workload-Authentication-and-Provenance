@@ -1,0 +1,875 @@
+lemma sanity_check_whole_protocol:
+  exists-trace
+  "∃ App Gateway AS W1 W2 t_ctx r_ctx #i #j #k #l #m.
+         (((((((((App_received_response( App, Gateway, AS, t_ctx ) @ #i) ∧
+                 (Gateway_response_service( App, Gateway, AS, W1, W2, t_ctx, r_ctx
+                  ) @ #j)) ∧
+                (W1_response_service( App, Gateway, AS, W1, W2, t_ctx, r_ctx
+                 ) @ #k)) ∧
+               (W2_response_service( App, Gateway, AS, W1, W2, t_ctx, r_ctx
+                ) @ #l)) ∧
+              (AS_response_t_token( App, Gateway, AS, W1, W2, t_ctx, r_ctx
+               ) @ #m)) ∧
+             (#m < #l)) ∧
+            (#l < #k)) ∧
+           (#k < #j)) ∧
+          (#j < #i)) ∧
+         (¬(∃ #r. At_least_one_key_was_leaked( ) @ #r))"
+edit lemma or delete lemma
+simplify
+solve( State_App_2( <'at+jwt', pkAS_ver, $AS, $User,
+                     $App, $Gateway, $alg_OAuth, timestamp, scope>,
+                    <~action, ~resource, ~parameters>
+       ) ▶₀ #i )
+  case App_1
+  solve( In_Secure( <'8',
+                     logic_Gateway(logic_W1(logic_W2(~scope,
+                                                     <~action, ~resource, ~parameters>)))
+                    >
+         ) ▶₁ #i )
+    case Chan_S
+    solve( State_Gateway_4( $Gateway, ~ltkGateway_sign, $AS, $App, $W1,
+                            $W2, scope.1, <~action, ~resource, ~parameters>, r_ctx
+           ) ▶₀ #j )
+      case Gateway_2
+      solve( State_W1_3( $W1, ~ltkW1_sign, $AS, $Gateway, $App, $W2,
+                         scope.2, <~action, ~resource, ~parameters>,
+                         <~req_ip, ~authn_method, ~user_agent>
+             ) ▶₀ #k )
+        case W1_1
+        solve( !State_W2_2( $W2, ~ltkW2_sign, $AS, pk(x) ) ▶₀ #l )
+          case W2_Setup_2
+          solve( !State_AS_1( $AS, ~ltkAS_sign ) ▶₀ #m )
+            case AS_Setup_1
+            solve( In_Secure( <'7',
+                               logic_W1(logic_W2(scope.1,
+                                                 <~action, ~resource, ~parameters>))
+                              >
+                   ) ▶₁ #j )
+              case Chan_S
+              solve( In_Secure( <'6',
+                                 logic_W2(scope.2, <~action, ~resource, ~parameters>)>
+                     ) ▶₁ #k )
+                case Chan_S
+                solve( In_Secure( <'5',
+                                   <'txntoken+jwt', pk(~ltk), $AS, $Gateway, $App,
+                                    <$W1, $W2>, scope.3,
+                                    <~req_ip, ~authn_method, ~user_agent>,
+                                    <~action, ~resource, ~parameters>, $alg_TT, txn_id,
+                                    iat_transaction, exp_transaction>,
+                                   sign(<'txntoken+jwt', pk(~ltk), $AS, $Gateway, $App,
+                                         <$W1, $W2>, scope.3,
+                                         <~req_ip, ~authn_method, ~user_agent>,
+                                         <~action, ~resource, ~parameters>, $alg_TT, txn_id,
+                                         iat_transaction, exp_transaction>,
+                                        ~ltk),
+                                   <'wit+jwt', $AS, $W1, pk(x), $alg_WI_W1, iat_WI_W1,
+                                    exp_WI_W1>,
+                                   sign(<'wit+jwt', $AS, $W1, pk(x), $alg_WI_W1,
+                                         iat_WI_W1, exp_WI_W1>,
+                                        ~ltk),
+                                   <'wpt+jwt', $W1, $W2,
+                                    h(<'wit+jwt', $AS, $W1, pk(x), $alg_WI_W1,
+                                       iat_WI_W1, exp_WI_W1>),
+                                    h(<'txntoken+jwt', pk(~ltk), $AS, $Gateway, $App,
+                                       <$W1, $W2>, scope.3,
+                                       <~req_ip, ~authn_method, ~user_agent>,
+                                       <~action, ~resource, ~parameters>, $alg_TT, txn_id,
+                                       iat_transaction, exp_transaction>),
+                                    $alg_WP_W1, jti_WP_W1, iat_WP_W1, exp_WP_W1>,
+                                   sign(<'wpt+jwt', $W1, $W2,
+                                         h(<'wit+jwt', $AS, $W1, pk(x), $alg_WI_W1,
+                                            iat_WI_W1, exp_WI_W1>),
+                                         h(<'txntoken+jwt', pk(~ltk), $AS, $Gateway,
+                                            $App, <$W1, $W2>, scope.3,
+                                            <~req_ip, ~authn_method, ~user_agent>,
+                                            <~action, ~resource, ~parameters>, $alg_TT,
+                                            txn_id, iat_transaction, exp_transaction>),
+                                         $alg_WP_W1, jti_WP_W1, iat_WP_W1, exp_WP_W1>,
+                                        x)
+                                  >
+                       ) ▶₁ #l )
+                  case Chan_S
+                  solve( In_Secure( <'2',
+                                     <'at+jwt', pk(~ltk), $AS, $User.1, $App, $Gateway,
+                                      $alg_OAuth.1, timestamp.1, scope.4>,
+                                     sign(<'at+jwt', pk(~ltk), $AS, $User.1, $App,
+                                           $Gateway, $alg_OAuth.1, timestamp.1, scope.4>,
+                                          ~ltk),
+                                     <'wit+jwt', $AS, $Gateway, pk(x), $alg_WI_Gateway,
+                                      iat_WI_Gateway, exp_WI_Gateway>,
+                                     sign(<'wit+jwt', $AS, $Gateway, pk(x),
+                                           $alg_WI_Gateway, iat_WI_Gateway, exp_WI_Gateway>,
+                                          ~ltk),
+                                     <'wpt+jwt', $Gateway, $AS,
+                                      h(<'wit+jwt', $AS, $Gateway, pk(x),
+                                         $alg_WI_Gateway, iat_WI_Gateway, exp_WI_Gateway>),
+                                      $alg_WP_Gateway, jti_WP_Gateway, iat_WP_Gateway,
+                                      exp_WP_Gateway>,
+                                     sign(<'wpt+jwt', $Gateway, $AS,
+                                           h(<'wit+jwt', $AS, $Gateway, pk(x),
+                                              $alg_WI_Gateway, iat_WI_Gateway, exp_WI_Gateway>),
+                                           $alg_WP_Gateway, jti_WP_Gateway, iat_WP_Gateway,
+                                           exp_WP_Gateway>,
+                                          x),
+                                     <~action, ~resource, ~parameters>, ~req_ip,
+                                     ~authn_method, ~user_agent>
+                         ) ▶₁ #m )
+                    case Chan_S
+                    solve( In_S( $Gateway, $AS,
+                                 <'Gateway_WIT_request', pk(~ltkGateway_sign), $Gateway
+                                 >
+                           ) ▶₁ #vr.5 )
+                      case ChanIn_S
+                      solve( In_S( $W1, $AS,
+                                   <'W1_WIT_request', pk(~ltkW1_sign), $W1>
+                             ) ▶₂ #vr.5 )
+                        case ChanIn_S
+                        solve( In_S( $W2, $AS,
+                                     <'W2_WIT_request', pk(~ltkW2_sign), $W2>
+                               ) ▶₃ #vr.5 )
+                          case ChanIn_S
+                          solve( In_S( $W3, $AS,
+                                       <'W3_WIT_request', pkW3_ver, $W3>
+                                 ) ▶₄ #vr.5 )
+                            case ChanIn_S
+                            solve( In_Secure( <'7',
+                                               logic_W1(logic_W2(~scope,
+                                                                 <~action, ~resource, ~parameters
+                                                                 >))
+                                              >
+                                   ) ▶₁ #vr.7 )
+                              case Chan_S
+                              solve( In_Secure( <'3',
+                                                 <'txntoken+jwt', pk(~ltk), $AS,
+                                                  $Gateway, $App.1, <$W1.1, $W2.1>, ~scope,
+                                                  <~req_ip.1, ~authn_method.1, ~user_agent.1
+                                                  >,
+                                                  <~action, ~resource, ~parameters>,
+                                                  $alg_TT.2, txn_id.2, iat_transaction.2,
+                                                  exp_transaction.2>,
+                                                 sign(<'txntoken+jwt', pk(~ltk), $AS,
+                                                       $Gateway, $App.1, <$W1.1, $W2.1>,
+                                                       ~scope,
+                                                       <~req_ip.1, ~authn_method.1, ~user_agent.1
+                                                       >,
+                                                       <~action, ~resource, ~parameters>,
+                                                       $alg_TT.2, txn_id.2, iat_transaction.2,
+                                                       exp_transaction.2>,
+                                                      ~ltk)
+                                                >
+                                     ) ▶₁ #vr.8 )
+                                case Chan_S
+                                solve( In_Secure( <'1',
+                                                   <'at+jwt', pk(~ltk), $AS, $User.2,
+                                                    $App.1, $Gateway, $alg_OAuth.2, timestamp.2,
+                                                    scope.5>,
+                                                   sign(<'at+jwt', pk(~ltk), $AS,
+                                                         $User.2, $App.1, $Gateway, $alg_OAuth.2,
+                                                         timestamp.2, scope.5>,
+                                                        ~ltk),
+                                                   ~action, ~resource, ~parameters>
+                                       ) ▶₁ #vr.9 )
+                                  case Chan_S
+                                  solve( In_Secure( <'3',
+                                                     <'txntoken+jwt', pk(~ltk), $AS,
+                                                      $Gateway, $App, <$W1, $W2>, scope.1,
+                                                      <~req_ip, ~authn_method, ~user_agent>,
+                                                      <~action, ~resource, ~parameters>,
+                                                      $alg_TT.3, txn_id.3, iat_transaction.3,
+                                                      exp_transaction.3>,
+                                                     sign(<'txntoken+jwt', pk(~ltk),
+                                                           $AS, $Gateway, $App, <$W1, $W2>,
+                                                           scope.1,
+                                                           <~req_ip, ~authn_method, ~user_agent
+                                                           >,
+                                                           <~action, ~resource, ~parameters>,
+                                                           $alg_TT.3, txn_id.3, iat_transaction.3,
+                                                           exp_transaction.3>,
+                                                          ~ltk)
+                                                    >
+                                         ) ▶₁ #vr.15 )
+                                    case Chan_S
+                                    solve( In_Secure( <'1',
+                                                       <'at+jwt', pk(~ltk), $AS,
+                                                        $User.1, $App, $Gateway, $alg_OAuth.1,
+                                                        timestamp.1, scope.4>,
+                                                       sign(<'at+jwt', pk(~ltk), $AS,
+                                                             $User.1, $App, $Gateway, $alg_OAuth.1,
+                                                             timestamp.1, scope.4>,
+                                                            ~ltk),
+                                                       ~action, ~resource, ~parameters>
+                                           ) ▶₁ #vr.16 )
+                                      case Chan_S
+                                      solve( In_Secure( <'4',
+                                                         <'txntoken+jwt', pk(~ltk), $AS,
+                                                          $Gateway, $App, <$W1, $W2>,
+                                                          scope.1,
+                                                          <~req_ip, ~authn_method, ~user_agent
+                                                          >,
+                                                          <~action, ~resource, ~parameters>,
+                                                          $alg_TT.3, txn_id.3, iat_transaction.3,
+                                                          exp_transaction.3>,
+                                                         sign(<'txntoken+jwt', pk(~ltk),
+                                                               $AS, $Gateway, $App,
+                                                               <$W1, $W2>, scope.1,
+                                                               <~req_ip, ~authn_method,
+                                                                ~user_agent>,
+                                                               <~action, ~resource, ~parameters
+                                                               >,
+                                                               $alg_TT.3, txn_id.3,
+                                                               iat_transaction.3, exp_transaction.3
+                                                              >,
+                                                              ~ltk),
+                                                         <'wit+jwt', $AS, $Gateway,
+                                                          pk(x), $alg_WI_Gateway.1,
+                                                          iat_WI_Gateway.1, exp_WI_Gateway.1>,
+                                                         sign(<'wit+jwt', $AS, $Gateway,
+                                                               pk(x), $alg_WI_Gateway.1,
+                                                               iat_WI_Gateway.1, exp_WI_Gateway.1
+                                                              >,
+                                                              ~ltk),
+                                                         <'wpt+jwt', $Gateway, $W1,
+                                                          h(<'wit+jwt', $AS, $Gateway,
+                                                             pk(x), $alg_WI_Gateway.1,
+                                                             iat_WI_Gateway.1, exp_WI_Gateway.1
+                                                            >),
+                                                          h(<'txntoken+jwt', pk(~ltk),
+                                                             $AS, $Gateway, $App, <$W1, $W2>,
+                                                             scope.1,
+                                                             <~req_ip, ~authn_method, ~user_agent
+                                                             >,
+                                                             <~action, ~resource, ~parameters
+                                                             >,
+                                                             $alg_TT.3, txn_id.3,
+                                                             iat_transaction.3, exp_transaction.3
+                                                            >),
+                                                          $alg_WP_Gateway.2, jti_WP_Gateway.2,
+                                                          iat_WP_Gateway.2, exp_WP_Gateway.2>,
+                                                         sign(<'wpt+jwt', $Gateway, $W1,
+                                                               h(<'wit+jwt', $AS,
+                                                                  $Gateway, pk(x),
+                                                                  $alg_WI_Gateway.1,
+                                                                  iat_WI_Gateway.1, exp_WI_Gateway.1
+                                                                 >),
+                                                               h(<'txntoken+jwt',
+                                                                  pk(~ltk), $AS, $Gateway, $App,
+                                                                  <$W1, $W2>, scope.1,
+                                                                  <~req_ip, ~authn_method,
+                                                                   ~user_agent>,
+                                                                  <~action, ~resource,
+                                                                   ~parameters>,
+                                                                  $alg_TT.3, txn_id.3,
+                                                                  iat_transaction.3,
+                                                                  exp_transaction.3>),
+                                                               $alg_WP_Gateway.2, jti_WP_Gateway.2,
+                                                               iat_WP_Gateway.2, exp_WP_Gateway.2
+                                                              >,
+                                                              x)
+                                                        >
+                                             ) ▶₁ #vr.14 )
+                                        case Chan_S
+                                        solve( In_Secure( <'6',
+                                                           logic_W2(~scope,
+                                                                    <~action, ~resource,
+                                                                     ~parameters>)
+                                                          >
+                                               ) ▶₁ #vr.26 )
+                                          case Chan_S
+                                          solve( In_Secure( <'4',
+                                                             <'txntoken+jwt', pk(~ltk),
+                                                              $AS, $Gateway.1, $App.1,
+                                                              <$W1, $W2.1>, ~scope, r_ctx,
+                                                              <~action, ~resource, ~parameters
+                                                              >,
+                                                              $alg_TT.3, txn_id.3,
+                                                              iat_transaction.3, exp_transaction.3
+                                                             >,
+                                                             sign(<'txntoken+jwt',
+                                                                   pk(~ltk), $AS, $Gateway.1,
+                                                                   $App.1, <$W1, $W2.1>,
+                                                                   ~scope, r_ctx,
+                                                                   <~action, ~resource,
+                                                                    ~parameters>,
+                                                                   $alg_TT.3, txn_id.3,
+                                                                   iat_transaction.3,
+                                                                   exp_transaction.3>,
+                                                                  ~ltk),
+                                                             <'wit+jwt', $AS,
+                                                              $Gateway.1, pk(x), $alg_WI_Gateway.1,
+                                                              iat_WI_Gateway.1, exp_WI_Gateway.1
+                                                             >,
+                                                             sign(<'wit+jwt', $AS,
+                                                                   $Gateway.1, pk(x),
+                                                                   $alg_WI_Gateway.1,
+                                                                   iat_WI_Gateway.1,
+                                                                   exp_WI_Gateway.1>,
+                                                                  ~ltk),
+                                                             <'wpt+jwt', $Gateway.1,
+                                                              $W1,
+                                                              h(<'wit+jwt', $AS,
+                                                                 $Gateway.1, pk(x),
+                                                                 $alg_WI_Gateway.1,
+                                                                 iat_WI_Gateway.1, exp_WI_Gateway.1
+                                                                >),
+                                                              h(<'txntoken+jwt',
+                                                                 pk(~ltk), $AS, $Gateway.1, $App.1,
+                                                                 <$W1, $W2.1>, ~scope, r_ctx,
+                                                                 <~action, ~resource, ~parameters
+                                                                 >,
+                                                                 $alg_TT.3, txn_id.3,
+                                                                 iat_transaction.3,
+                                                                 exp_transaction.3>),
+                                                              $alg_WP_Gateway.2, jti_WP_Gateway.2,
+                                                              iat_WP_Gateway.2, exp_WP_Gateway.2
+                                                             >,
+                                                             sign(<'wpt+jwt',
+                                                                   $Gateway.1, $W1,
+                                                                   h(<'wit+jwt', $AS,
+                                                                      $Gateway.1, pk(x),
+                                                                      $alg_WI_Gateway.1,
+                                                                      iat_WI_Gateway.1,
+                                                                      exp_WI_Gateway.1>),
+                                                                   h(<'txntoken+jwt',
+                                                                      pk(~ltk), $AS, $Gateway.1,
+                                                                      $App.1, <$W1, $W2.1>,
+                                                                      ~scope, r_ctx,
+                                                                      <~action, ~resource,
+                                                                       ~parameters>,
+                                                                      $alg_TT.3, txn_id.3,
+                                                                      iat_transaction.3,
+                                                                      exp_transaction.3>),
+                                                                   $alg_WP_Gateway.2,
+                                                                   jti_WP_Gateway.2,
+                                                                   iat_WP_Gateway.2,
+                                                                   exp_WP_Gateway.2>,
+                                                                  x)
+                                                            >
+                                                 ) ▶₁ #vr.27 )
+                                            case Chan_S
+                                            solve( In_Secure( <'5',
+                                                               <'txntoken+jwt',
+                                                                pk(~ltk), $AS, $Gateway.1, $App.2,
+                                                                <$W1.1, $W2>, ~scope, r_ctx,
+                                                                <~action, ~resource, ~parameters
+                                                                >,
+                                                                $alg_TT.4, txn_id.4,
+                                                                iat_transaction.4, exp_transaction.4
+                                                               >,
+                                                               sign(<'txntoken+jwt',
+                                                                     pk(~ltk), $AS, $Gateway.1,
+                                                                     $App.2, <$W1.1, $W2>,
+                                                                     ~scope, r_ctx,
+                                                                     <~action, ~resource,
+                                                                      ~parameters>,
+                                                                     $alg_TT.4, txn_id.4,
+                                                                     iat_transaction.4,
+                                                                     exp_transaction.4>,
+                                                                    ~ltk),
+                                                               <'wit+jwt', $AS, $W1.1,
+                                                                pk(x), $alg_WI_W1.1, iat_WI_W1.1,
+                                                                exp_WI_W1.1>,
+                                                               sign(<'wit+jwt', $AS,
+                                                                     $W1.1, pk(x), $alg_WI_W1.1,
+                                                                     iat_WI_W1.1, exp_WI_W1.1>,
+                                                                    ~ltk),
+                                                               <'wpt+jwt', $W1.1, $W2,
+                                                                h(<'wit+jwt', $AS,
+                                                                   $W1.1, pk(x), $alg_WI_W1.1,
+                                                                   iat_WI_W1.1, exp_WI_W1.1>),
+                                                                h(<'txntoken+jwt',
+                                                                   pk(~ltk), $AS, $Gateway.1,
+                                                                   $App.2, <$W1.1, $W2>,
+                                                                   ~scope, r_ctx,
+                                                                   <~action, ~resource,
+                                                                    ~parameters>,
+                                                                   $alg_TT.4, txn_id.4,
+                                                                   iat_transaction.4,
+                                                                   exp_transaction.4>),
+                                                                $alg_WP_W1.3, jti_WP_W1.3,
+                                                                iat_WP_W1.3, exp_WP_W1.3>,
+                                                               sign(<'wpt+jwt', $W1.1,
+                                                                     $W2,
+                                                                     h(<'wit+jwt', $AS,
+                                                                        $W1.1, pk(x), $alg_WI_W1.1,
+                                                                        iat_WI_W1.1, exp_WI_W1.1
+                                                                       >),
+                                                                     h(<'txntoken+jwt',
+                                                                        pk(~ltk), $AS, $Gateway.1,
+                                                                        $App.2, <$W1.1, $W2>,
+                                                                        ~scope, r_ctx,
+                                                                        <~action, ~resource,
+                                                                         ~parameters>,
+                                                                        $alg_TT.4, txn_id.4,
+                                                                        iat_transaction.4,
+                                                                        exp_transaction.4>),
+                                                                     $alg_WP_W1.3, jti_WP_W1.3,
+                                                                     iat_WP_W1.3, exp_WP_W1.3>,
+                                                                    x)
+                                                              >
+                                                   ) ▶₁ #vr.29 )
+                                              case Chan_S
+                                              solve( In_Secure( <'4',
+                                                                 <'txntoken+jwt',
+                                                                  pk(~ltk), $AS, $Gateway, $App,
+                                                                  <$W1, $W2>, scope.1,
+                                                                  <~req_ip, ~authn_method,
+                                                                   ~user_agent>,
+                                                                  <~action, ~resource,
+                                                                   ~parameters>,
+                                                                  $alg_TT, txn_id, iat_transaction,
+                                                                  exp_transaction>,
+                                                                 sign(<'txntoken+jwt',
+                                                                       pk(~ltk), $AS, $Gateway,
+                                                                       $App, <$W1, $W2>,
+                                                                       scope.1,
+                                                                       <~req_ip, ~authn_method,
+                                                                        ~user_agent>,
+                                                                       <~action, ~resource,
+                                                                        ~parameters>,
+                                                                       $alg_TT, txn_id,
+                                                                       iat_transaction,
+                                                                       exp_transaction>,
+                                                                      ~ltk),
+                                                                 <'wit+jwt', $AS,
+                                                                  $Gateway, pk(x),
+                                                                  $alg_WI_Gateway.1,
+                                                                  iat_WI_Gateway.1, exp_WI_Gateway.1
+                                                                 >,
+                                                                 sign(<'wit+jwt', $AS,
+                                                                       $Gateway, pk(x),
+                                                                       $alg_WI_Gateway.1,
+                                                                       iat_WI_Gateway.1,
+                                                                       exp_WI_Gateway.1>,
+                                                                      ~ltk),
+                                                                 <'wpt+jwt', $Gateway,
+                                                                  $W1,
+                                                                  h(<'wit+jwt', $AS,
+                                                                     $Gateway, pk(x),
+                                                                     $alg_WI_Gateway.1,
+                                                                     iat_WI_Gateway.1,
+                                                                     exp_WI_Gateway.1>),
+                                                                  h(<'txntoken+jwt',
+                                                                     pk(~ltk), $AS, $Gateway, $App,
+                                                                     <$W1, $W2>, scope.1,
+                                                                     <~req_ip, ~authn_method,
+                                                                      ~user_agent>,
+                                                                     <~action, ~resource,
+                                                                      ~parameters>,
+                                                                     $alg_TT, txn_id,
+                                                                     iat_transaction,
+                                                                     exp_transaction>),
+                                                                  $alg_WP_Gateway.3,
+                                                                  jti_WP_Gateway.3,
+                                                                  iat_WP_Gateway.3, exp_WP_Gateway.3
+                                                                 >,
+                                                                 sign(<'wpt+jwt',
+                                                                       $Gateway, $W1,
+                                                                       h(<'wit+jwt',
+                                                                          $AS, $Gateway, pk(x),
+                                                                          $alg_WI_Gateway.1,
+                                                                          iat_WI_Gateway.1,
+                                                                          exp_WI_Gateway.1>),
+                                                                       h(<
+                                                                          'txntoken+jwt',
+                                                                          pk(~ltk), $AS, $Gateway,
+                                                                          $App, <$W1, $W2>,
+                                                                          scope.1,
+                                                                          <~req_ip,
+                                                                           ~authn_method,
+                                                                           ~user_agent>,
+                                                                          <~action, ~resource,
+                                                                           ~parameters>,
+                                                                          $alg_TT, txn_id,
+                                                                          iat_transaction,
+                                                                          exp_transaction>),
+                                                                       $alg_WP_Gateway.3,
+                                                                       jti_WP_Gateway.3,
+                                                                       iat_WP_Gateway.3,
+                                                                       exp_WP_Gateway.3>,
+                                                                      x)
+                                                                >
+                                                     ) ▶₁ #vr.31 )
+                                                case Chan_S
+                                                solve( In_Secure( <'2',
+                                                                   <'at+jwt', pk(~ltk),
+                                                                    $AS, $User.1, $App, $Gateway,
+                                                                    $alg_OAuth.1, timestamp.1,
+                                                                    ~scope>,
+                                                                   sign(<'at+jwt',
+                                                                         pk(~ltk), $AS, $User.1,
+                                                                         $App, $Gateway,
+                                                                         $alg_OAuth.1, timestamp.1,
+                                                                         ~scope>,
+                                                                        ~ltk),
+                                                                   <'wit+jwt', $AS,
+                                                                    $Gateway, pk(x),
+                                                                    $alg_WI_Gateway.1,
+                                                                    iat_WI_Gateway.1,
+                                                                    exp_WI_Gateway.1>,
+                                                                   sign(<'wit+jwt', $AS,
+                                                                         $Gateway, pk(x),
+                                                                         $alg_WI_Gateway.1,
+                                                                         iat_WI_Gateway.1,
+                                                                         exp_WI_Gateway.1>,
+                                                                        ~ltk),
+                                                                   <'wpt+jwt', $Gateway,
+                                                                    $AS,
+                                                                    h(<'wit+jwt', $AS,
+                                                                       $Gateway, pk(x),
+                                                                       $alg_WI_Gateway.1,
+                                                                       iat_WI_Gateway.1,
+                                                                       exp_WI_Gateway.1>),
+                                                                    $alg_WP_Gateway.3,
+                                                                    jti_WP_Gateway.3,
+                                                                    iat_WP_Gateway.3,
+                                                                    exp_WP_Gateway.3>,
+                                                                   sign(<'wpt+jwt',
+                                                                         $Gateway, $AS,
+                                                                         h(<'wit+jwt',
+                                                                            $AS, $Gateway, pk(x),
+                                                                            $alg_WI_Gateway.1,
+                                                                            iat_WI_Gateway.1,
+                                                                            exp_WI_Gateway.1>),
+                                                                         $alg_WP_Gateway.3,
+                                                                         jti_WP_Gateway.3,
+                                                                         iat_WP_Gateway.3,
+                                                                         exp_WP_Gateway.3>,
+                                                                        x),
+                                                                   <~action, ~resource,
+                                                                    ~parameters>,
+                                                                   ~req_ip, ~authn_method,
+                                                                   ~user_agent>
+                                                       ) ▶₁ #vr.44 )
+                                                  case Chan_S
+                                                  solve( In_Secure( <'5',
+                                                                     <'txntoken+jwt',
+                                                                      pk(~ltk), $AS, $Gateway.2,
+                                                                      $App.3, <$W1.1, $W2>,
+                                                                      ~scope, r_ctx.1,
+                                                                      <~action, ~resource,
+                                                                       ~parameters>,
+                                                                      $alg_TT.3, txn_id.3,
+                                                                      iat_transaction.3,
+                                                                      exp_transaction.3>,
+                                                                     sign(<
+                                                                           'txntoken+jwt',
+                                                                           pk(~ltk), $AS,
+                                                                           $Gateway.2, $App.3,
+                                                                           <$W1.1, $W2>,
+                                                                           ~scope, r_ctx.1,
+                                                                           <~action, ~resource,
+                                                                            ~parameters>,
+                                                                           $alg_TT.3, txn_id.3,
+                                                                           iat_transaction.3,
+                                                                           exp_transaction.3>,
+                                                                          ~ltk),
+                                                                     <'wit+jwt', $AS,
+                                                                      $W1.1, pk(x), $alg_WI_W1.1,
+                                                                      iat_WI_W1.1, exp_WI_W1.1>,
+                                                                     sign(<'wit+jwt',
+                                                                           $AS, $W1.1, pk(x),
+                                                                           $alg_WI_W1.1,
+                                                                           iat_WI_W1.1, exp_WI_W1.1
+                                                                          >,
+                                                                          ~ltk),
+                                                                     <'wpt+jwt', $W1.1,
+                                                                      $W2,
+                                                                      h(<'wit+jwt', $AS,
+                                                                         $W1.1, pk(x),
+                                                                         $alg_WI_W1.1, iat_WI_W1.1,
+                                                                         exp_WI_W1.1>),
+                                                                      h(<'txntoken+jwt',
+                                                                         pk(~ltk), $AS, $Gateway.2,
+                                                                         $App.3,
+                                                                         <$W1.1, $W2>,
+                                                                         ~scope, r_ctx.1,
+                                                                         <~action, ~resource,
+                                                                          ~parameters>,
+                                                                         $alg_TT.3, txn_id.3,
+                                                                         iat_transaction.3,
+                                                                         exp_transaction.3>),
+                                                                      $alg_WP_W1.3, jti_WP_W1.3,
+                                                                      iat_WP_W1.3, exp_WP_W1.3>,
+                                                                     sign(<'wpt+jwt',
+                                                                           $W1.1, $W2,
+                                                                           h(<'wit+jwt',
+                                                                              $AS, $W1.1, pk(x),
+                                                                              $alg_WI_W1.1,
+                                                                              iat_WI_W1.1,
+                                                                              exp_WI_W1.1>),
+                                                                           h(<
+                                                                              'txntoken+jwt',
+                                                                              pk(~ltk), $AS,
+                                                                              $Gateway.2, $App.3,
+                                                                              <$W1.1, $W2>,
+                                                                              ~scope, r_ctx.1,
+                                                                              <~action,
+                                                                               ~resource,
+                                                                               ~parameters>,
+                                                                              $alg_TT.3, txn_id.3,
+                                                                              iat_transaction.3,
+                                                                              exp_transaction.3
+                                                                             >),
+                                                                           $alg_WP_W1.3,
+                                                                           jti_WP_W1.3,
+                                                                           iat_WP_W1.3, exp_WP_W1.3
+                                                                          >,
+                                                                          x)
+                                                                    >
+                                                         ) ▶₁ #vr.47 )
+                                                    case Chan_S
+                                                    solve( In_Secure( <'3',
+                                                                       <'txntoken+jwt',
+                                                                        pk(~ltk), $AS, $Gateway,
+                                                                        $App.1, <$W1, $W2.1>,
+                                                                        ~scope,
+                                                                        <~req_ip.1,
+                                                                         ~authn_method.1,
+                                                                         ~user_agent.1>,
+                                                                        <~action, ~resource,
+                                                                         ~parameters>,
+                                                                        $alg_TT.1, txn_id.1,
+                                                                        iat_transaction.1,
+                                                                        exp_transaction.1>,
+                                                                       sign(<
+                                                                             'txntoken+jwt',
+                                                                             pk(~ltk), $AS,
+                                                                             $Gateway, $App.1,
+                                                                             <$W1, $W2.1>,
+                                                                             ~scope,
+                                                                             <~req_ip.1,
+                                                                              ~authn_method.1,
+                                                                              ~user_agent.1>,
+                                                                             <~action,
+                                                                              ~resource, ~parameters
+                                                                             >,
+                                                                             $alg_TT.1, txn_id.1,
+                                                                             iat_transaction.1,
+                                                                             exp_transaction.1>,
+                                                                            ~ltk)
+                                                                      >
+                                                           ) ▶₁ #vr.49 )
+                                                      case Chan_S
+                                                      solve( In_Secure( <'1',
+                                                                         <'at+jwt',
+                                                                          pk(~ltk), $AS, $User.1,
+                                                                          $App.1, $Gateway,
+                                                                          $alg_OAuth.1,
+                                                                          timestamp.1, scope.1>,
+                                                                         sign(<'at+jwt',
+                                                                               pk(~ltk), $AS,
+                                                                               $User.1, $App.1,
+                                                                               $Gateway,
+                                                                               $alg_OAuth.1,
+                                                                               timestamp.1, scope.1
+                                                                              >,
+                                                                              ~ltk),
+                                                                         ~action, ~resource,
+                                                                         ~parameters>
+                                                             ) ▶₁ #vr.50 )
+                                                        case Chan_S
+                                                        solve( In_Secure( <'4',
+                                                                           <
+                                                                            'txntoken+jwt',
+                                                                            pk(~ltk), $AS,
+                                                                            $Gateway.1, $App.1,
+                                                                            <$W1, $W2>,
+                                                                            ~scope, r_ctx,
+                                                                            <~action, ~resource,
+                                                                             ~parameters>,
+                                                                            $alg_TT.1, txn_id.1,
+                                                                            iat_transaction.1,
+                                                                            exp_transaction.1>,
+                                                                           sign(<
+                                                                                 'txntoken+jwt',
+                                                                                 pk(~ltk), $AS,
+                                                                                 $Gateway.1,
+                                                                                 $App.1,
+                                                                                 <$W1, $W2>,
+                                                                                 ~scope, r_ctx,
+                                                                                 <~action,
+                                                                                  ~resource,
+                                                                                  ~parameters>,
+                                                                                 $alg_TT.1,
+                                                                                 txn_id.1,
+                                                                                 iat_transaction.1,
+                                                                                 exp_transaction.1
+                                                                                >,
+                                                                                ~ltk),
+                                                                           <'wit+jwt',
+                                                                            $AS, $Gateway.1, pk(x),
+                                                                            $alg_WI_Gateway.1,
+                                                                            iat_WI_Gateway.1,
+                                                                            exp_WI_Gateway.1>,
+                                                                           sign(<
+                                                                                 'wit+jwt',
+                                                                                 $AS, $Gateway.1,
+                                                                                 pk(x),
+                                                                                 $alg_WI_Gateway.1,
+                                                                                 iat_WI_Gateway.1,
+                                                                                 exp_WI_Gateway.1
+                                                                                >,
+                                                                                ~ltk),
+                                                                           <'wpt+jwt',
+                                                                            $Gateway.1, $W1,
+                                                                            h(<
+                                                                               'wit+jwt',
+                                                                               $AS, $Gateway.1,
+                                                                               pk(x),
+                                                                               $alg_WI_Gateway.1,
+                                                                               iat_WI_Gateway.1,
+                                                                               exp_WI_Gateway.1
+                                                                              >),
+                                                                            h(<
+                                                                               'txntoken+jwt',
+                                                                               pk(~ltk), $AS,
+                                                                               $Gateway.1, $App.1,
+                                                                               <$W1, $W2>,
+                                                                               ~scope, r_ctx,
+                                                                               <~action,
+                                                                                ~resource,
+                                                                                ~parameters>,
+                                                                               $alg_TT.1, txn_id.1,
+                                                                               iat_transaction.1,
+                                                                               exp_transaction.1
+                                                                              >),
+                                                                            $alg_WP_Gateway.2,
+                                                                            jti_WP_Gateway.2,
+                                                                            iat_WP_Gateway.2,
+                                                                            exp_WP_Gateway.2>,
+                                                                           sign(<
+                                                                                 'wpt+jwt',
+                                                                                 $Gateway.1, $W1,
+                                                                                 h(<
+                                                                                    'wit+jwt',
+                                                                                    $AS,
+                                                                                    $Gateway.1,
+                                                                                    pk(x),
+                                                                                    $alg_WI_Gateway.1,
+                                                                                    iat_WI_Gateway.1,
+                                                                                    exp_WI_Gateway.1
+                                                                                   >),
+                                                                                 h(<
+                                                                                    'txntoken+jwt',
+                                                                                    pk(~ltk), $AS,
+                                                                                    $Gateway.1,
+                                                                                    $App.1,
+                                                                                    <$W1, $W2
+                                                                                    >,
+                                                                                    ~scope, r_ctx,
+                                                                                    <~action,
+                                                                                     ~resource,
+                                                                                     ~parameters
+                                                                                    >,
+                                                                                    $alg_TT.1,
+                                                                                    txn_id.1,
+                                                                                    iat_transaction.1,
+                                                                                    exp_transaction.1
+                                                                                   >),
+                                                                                 $alg_WP_Gateway.2,
+                                                                                 jti_WP_Gateway.2,
+                                                                                 iat_WP_Gateway.2,
+                                                                                 exp_WP_Gateway.2
+                                                                                >,
+                                                                                x)
+                                                                          >
+                                                               ) ▶₁ #vr.45 )
+                                                          case Chan_S
+                                                          solve( In_Secure( <'3',
+                                                                             <
+                                                                              'txntoken+jwt',
+                                                                              pk(~ltk), $AS,
+                                                                              $Gateway, $App.1,
+                                                                              <$W1, $W2>,
+                                                                              ~scope,
+                                                                              <~req_ip.1,
+                                                                               ~authn_method.1,
+                                                                               ~user_agent.1>,
+                                                                              <~action,
+                                                                               ~resource,
+                                                                               ~parameters>,
+                                                                              $alg_TT.1, txn_id.1,
+                                                                              iat_transaction.1,
+                                                                              exp_transaction.1
+                                                                             >,
+                                                                             sign(<
+                                                                                   'txntoken+jwt',
+                                                                                   pk(~ltk), $AS,
+                                                                                   $Gateway,
+                                                                                   $App.1,
+                                                                                   <$W1, $W2
+                                                                                   >,
+                                                                                   ~scope,
+                                                                                   <~req_ip.1,
+                                                                                    ~authn_method.1,
+                                                                                    ~user_agent.1
+                                                                                   >,
+                                                                                   <~action,
+                                                                                    ~resource,
+                                                                                    ~parameters
+                                                                                   >,
+                                                                                   $alg_TT.1,
+                                                                                   txn_id.1,
+                                                                                   iat_transaction.1,
+                                                                                   exp_transaction.1
+                                                                                  >,
+                                                                                  ~ltk)
+                                                                            >
+                                                                 ) ▶₁ #vr.47 )
+                                                            case Chan_S
+                                                            solve( In_Secure( <'1',
+                                                                               <
+                                                                                'at+jwt',
+                                                                                pk(~ltk), $AS,
+                                                                                $User.1, $App.1,
+                                                                                $Gateway,
+                                                                                $alg_OAuth.1,
+                                                                                timestamp.1, scope.1
+                                                                               >,
+                                                                               sign(<
+                                                                                     'at+jwt',
+                                                                                     pk(~ltk), $AS,
+                                                                                     $User.1,
+                                                                                     $App.1,
+                                                                                     $Gateway,
+                                                                                     $alg_OAuth.1,
+                                                                                     timestamp.1,
+                                                                                     scope.1>,
+                                                                                    ~ltk),
+                                                                               ~action, ~resource,
+                                                                               ~parameters>
+                                                                   ) ▶₁ #vr.48 )
+                                                              case Chan_S
+                                                              SOLVED // trace found
+                                                            qed
+                                                          qed
+                                                        qed
+                                                      qed
+                                                    qed
+                                                  qed
+                                                qed
+                                              qed
+                                            qed
+                                          qed
+                                        qed
+                                      qed
+                                    qed
+                                  qed
+                                qed
+                              qed
+                            qed
+                          qed
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed

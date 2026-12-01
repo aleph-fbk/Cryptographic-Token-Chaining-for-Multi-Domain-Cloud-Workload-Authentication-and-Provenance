@@ -1,0 +1,110 @@
+lemma no_trace_asc_accepts_jwt_authorization_grant_AB:
+  all-traces
+  "∀ ASC ASA #i #l.
+         ((ASIdentity( ASA ) @ #i) ∧ (ASIdentity( ASC ) @ #l)) ⇒
+         ((¬(∃ t #r. Commit_allowing_ASB_leak( ASC, ASA, t ) @ #r)) ∨
+          (∃ #r. LtkReveal( ASA ) @ #r))"
+edit lemma or delete lemma
+simplify
+solve( !State_ASC_2( $ASC, ~ltk_ASC_sign, $ASA, pk(x), $ASB,
+                     pk_ASB_ver
+       ) ▶₀ #r )
+  case ASC_Setup_2
+  solve( ASIdentity( $ASA ) @ #i )
+    case ASA_Setup_1
+    solve( ASIdentity( $ASC ) @ #l )
+      case ASA_Setup_1
+      solve( !KU( sign(<$alg, $ASA, $ASA, $sub, $ASA, jti, iat, exp,
+                        scope.1, txn_id, $req_wl, r_ctx, t_ctx>,
+                       ~ltk_ASA_sign)
+             ) @ #vk.24 )
+        case ASA_2
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~ltk_ASA_sign ) @ #vk.25 )
+          case Reveal_LTK
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case ASB_Setup_1
+      by contradiction /* from formulas */
+    next
+      case ASC_Setup_1
+      solve( !KU( sign(<$alg, $ASA, $ASA, $sub, $ASC, jti, iat, exp,
+                        scope.1, txn_id, $req_wl, r_ctx, t_ctx>,
+                       ~ltk_ASA_sign)
+             ) @ #vk.25 )
+        case ASA_2
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~ltk_ASA_sign ) @ #vk.26 )
+          case Reveal_LTK
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  next
+    case ASB_Setup_1
+    solve( ASIdentity( $ASC ) @ #l )
+      case ASA_Setup_1
+      by contradiction /* from formulas */
+    next
+      case ASB_Setup_1
+      by contradiction /* from formulas */
+    next
+      case ASC_Setup_1
+      solve( !KU( sign(<$alg, $ASA, $ASA, $sub, $ASC, jti, iat, exp,
+                        scope, txn_id, $req_wl, r_ctx, t_ctx>,
+                       ~ltk_ASA_sign)
+             ) @ #vk.25 )
+        case ASA_2
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~ltk_ASA_sign ) @ #vk.26 )
+          case Reveal_LTK
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  next
+    case ASC_Setup_1
+    solve( ASIdentity( $ASA ) @ #l )
+      case ASA_Setup_1
+      solve( !KU( sign(<$alg, $ASA, $ASA, $sub, $ASA, jti, iat, exp,
+                        scope.1, txn_id, $req_wl, r_ctx, t_ctx>,
+                       ~ltk_ASA_sign)
+             ) @ #vk.24 )
+        case ASA_2
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~ltk_ASA_sign ) @ #vk.25 )
+          case Reveal_LTK
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case ASB_Setup_1
+      by contradiction /* from formulas */
+    next
+      case ASC_Setup_1
+      solve( !KU( sign(<$alg, $ASA, $ASA, $sub, $ASA, jti, iat, exp,
+                        scope, txn_id, $req_wl, r_ctx, t_ctx>,
+                       ~ltk_ASA_sign)
+             ) @ #vk.24 )
+        case ASA_2
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~ltk_ASA_sign ) @ #vk.25 )
+          case Reveal_LTK
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  qed
+qed

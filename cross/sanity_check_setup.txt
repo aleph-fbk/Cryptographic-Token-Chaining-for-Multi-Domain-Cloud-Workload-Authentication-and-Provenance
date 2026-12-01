@@ -1,0 +1,301 @@
+lemma sanity_check_setup:
+  exists-trace
+  "∃ #i0 #i1 #i2 #i3 #i4 #i5 #i6 #i7 #i8 #i9.
+         ((((((((((((((((((OnlyOnceV( 'ASB_Setup_1' ) @ #i0) ∧
+                          (OnlyOnceV( 'ASC_Setup_2' ) @ #i1)) ∧
+                         (OnlyOnceV( 'ASA_Setup_2' ) @ #i2)) ∧
+                        (OnlyOnceV( 'App_Setup_1' ) @ #i3)) ∧
+                       (OnlyOnceV( 'WB1_Setup_2' ) @ #i4)) ∧
+                      (OnlyOnceV( 'WBM_Setup_2' ) @ #i5)) ∧
+                     (OnlyOnceV( 'GatewayB_Setup_2' ) @ #i6)) ∧
+                    (OnlyOnceV( 'WA1_Setup_2' ) @ #i7)) ∧
+                   (OnlyOnceV( 'WAM_Setup_2' ) @ #i8)) ∧
+                  (OnlyOnceV( 'GatewayA_Setup_2' ) @ #i9)) ∧
+                 (#i0 < #i1)) ∧
+                (#i0 < #i2)) ∧
+               (#i0 < #i3)) ∧
+              (#i0 < #i4)) ∧
+             (#i0 < #i5)) ∧
+            (#i0 < #i6)) ∧
+           (#i0 < #i7)) ∧
+          (#i0 < #i8)) ∧
+         (#i0 < #i9)"
+edit lemma or delete lemma
+simplify
+solve( OnlyOnceV( 'ASB_Setup_1' ) @ #i0 )
+  case ASB_Setup_1
+  solve( !Ltk( $ASB, ~ltk_ASB_sign ) ▶₀ #i0 )
+    case Register_PK
+    solve( OnlyOnceV( 'ASC_Setup_2' ) @ #i1 )
+      case ASC_Setup_2
+      solve( State_ASC_1( $ASC.1, ~ltk_ASC_sign ) ▶₀ #i1 )
+        case ASC_Setup_1
+        solve( In_S( '21', $ASA.1, $ASC.1,
+                     <$ASA.1, pk_ASA_ver.1>
+               ) ▶₁ #i1 )
+          case ChanIn_S
+          solve( In_S( '10', $ASB.1, $ASC.1,
+                       <$ASB.1, pk_ASB_ver>
+                 ) ▶₂ #i1 )
+            case ChanIn_S
+            solve( OnlyOnceV( 'ASA_Setup_2' ) @ #i2 )
+              case ASA_Setup_2
+              solve( State_ASA_1( $ASA.2, ~ltk_ASA_sign.1, $GatewayA, $WA1, $WAM,
+                                  pk_GatewayA_ver, pk_WA1_ver, pk_WAM_ver
+                     ) ▶₀ #i2 )
+                case ASA_Setup_1
+                solve( In_S( '1', $ASC.1, $ASA.1,
+                             <$ASC.1, pk_ASC_ver.1>
+                       ) ▶₁ #i2 )
+                  case ChanIn_S
+                  solve( In_S( '11', $ASB.1, $ASA.1,
+                               <$ASB.1, pk_ASB_ver>
+                         ) ▶₂ #i2 )
+                    case ChanIn_S
+                    solve( OnlyOnceV( 'App_Setup_1' ) @ #i3 )
+                      case App_Setup_1
+                      solve( In_S( '15', $ASA.1, $App,
+                                   <'App_OAuthT',
+                                    <'at+jwt', pk_ASA_ver.1, $ASA.1, $User, $App,
+                                     $GatewayA.1, $alg_OAuth, timestamp, scope>,
+                                    token_OAuth_sign>
+                             ) ▶₀ #i3 )
+                        case ChanIn_S
+                        solve( OnlyOnceV( 'WB1_Setup_2' ) @ #i4 )
+                          case WB1_Setup_2
+                          solve( State_WB1_1( $WB1.1, ~ltk_WB1_sign, $ASB.1, pk(x) ) ▶₀ #i4 )
+                            case WB1_Setup_1
+                            solve( In_S( '8', $ASB.1, $WB1.1,
+                                         <'WB1_WIT_response',
+                                          <'wit+jwt', $ASB.1, $WB1.1, pk(~ltk_WB1_sign),
+                                           $alg_WI_WB1.1, iat_WI_WB1.1, exp_WI_WB1.1>,
+                                          sign(<'wit+jwt', $ASB.1, $WB1.1,
+                                                pk(~ltk_WB1_sign), $alg_WI_WB1.1, iat_WI_WB1.1,
+                                                exp_WI_WB1.1>,
+                                               ~ltk)
+                                         >
+                                   ) ▶₁ #i4 )
+                              case ChanIn_S
+                              solve( OnlyOnceV( 'WBM_Setup_2' ) @ #i5 )
+                                case WBM_Setup_2
+                                solve( State_WBM_1( $WBM.1, ~ltk_WBM_sign, $ASB.1, pk(x) ) ▶₀ #i5 )
+                                  case WBM_Setup_1
+                                  solve( In_S( '9', $ASB.1, $WBM.1,
+                                               <'WBM_WIT_response',
+                                                <'wit+jwt', $ASB.1, $WBM.1,
+                                                 pk(~ltk_WBM_sign), $alg_WI_WBM.1, iat_WI_WBM.1,
+                                                 exp_WI_WBM.1>,
+                                                sign(<'wit+jwt', $ASB.1, $WBM.1,
+                                                      pk(~ltk_WBM_sign), $alg_WI_WBM.1,
+                                                      iat_WI_WBM.1, exp_WI_WBM.1>,
+                                                     ~ltk.1)
+                                               >
+                                         ) ▶₁ #i5 )
+                                    case ChanIn_S
+                                    solve( OnlyOnceV( 'GatewayB_Setup_2' ) @ #i6 )
+                                      case GatewayB_Setup_2
+                                      solve( State_GatewayB_1( $GatewayB.1, ~ltk_GatewayB_sign,
+                                                               $ASB.1, pk(x)
+                                             ) ▶₀ #i6 )
+                                        case GatewayB_Setup_1
+                                        solve( In_S( '7', $ASB.1, $GatewayB.1,
+                                                     <'GatewayB_WIT_response',
+                                                      <'wit+jwt', $ASB.1, $GatewayB.1,
+                                                       pk(~ltk_GatewayB_sign), $alg_WI_GatewayB.1,
+                                                       iat_WI_GatewayB.1, exp_WI_GatewayB.1>,
+                                                      sign(<'wit+jwt', $ASB.1,
+                                                            $GatewayB.1, pk(~ltk_GatewayB_sign),
+                                                            $alg_WI_GatewayB.1, iat_WI_GatewayB.1,
+                                                            exp_WI_GatewayB.1>,
+                                                           ~ltk.1)
+                                                     >
+                                               ) ▶₁ #i6 )
+                                          case ChanIn_S
+                                          solve( In_S( '19', $ASA.1, $GatewayB,
+                                                       <$ASA.1, pk_ASA_ver.1>
+                                                 ) ▶₂ #i6 )
+                                            case ChanIn_S
+                                            solve( OnlyOnceV( 'WA1_Setup_2' ) @ #i7 )
+                                              case WA1_Setup_2
+                                              solve( State_WA1_1( $WA1.1, ~ltk_WA1_sign, $ASA.1,
+                                                                  pk(x)
+                                                     ) ▶₀ #i7 )
+                                                case WA1_Setup_1
+                                                solve( In_S( '17', $ASA.1, $WA1.1,
+                                                             <'WA1_WIT_response',
+                                                              <'wit+jwt', $ASA.1,
+                                                               $WA1.1, pk(~ltk_WA1_sign),
+                                                               $alg_WI_WA1, iat_WI_WA1, exp_WI_WA1
+                                                              >,
+                                                              sign(<'wit+jwt', $ASA.1,
+                                                                    $WA1.1, pk(~ltk_WA1_sign),
+                                                                    $alg_WI_WA1, iat_WI_WA1,
+                                                                    exp_WI_WA1>,
+                                                                   ~ltk.1)
+                                                             >
+                                                       ) ▶₁ #i7 )
+                                                  case ChanIn_S
+                                                  solve( In_S( '4', $GatewayB.1, $WA1,
+                                                               $GatewayB.1
+                                                         ) ▶₂ #i7 )
+                                                    case ChanIn_S
+                                                    solve( OnlyOnceV( 'WAM_Setup_2'
+                                                           ) @ #i8 )
+                                                      case WAM_Setup_2
+                                                      solve( State_WAM_1( $WAM.1, ~ltk_WAM_sign,
+                                                                          $ASA.1, pk(x)
+                                                             ) ▶₀ #i8 )
+                                                        case WAM_Setup_1
+                                                        solve( In_S( '18', $ASA.1, $WAM.1,
+                                                                     <
+                                                                      'WAM_WIT_response',
+                                                                      <'wit+jwt',
+                                                                       $ASA.1, $WAM.1,
+                                                                       pk(~ltk_WAM_sign),
+                                                                       $alg_WI_WAM, iat_WI_WAM,
+                                                                       exp_WI_WAM>,
+                                                                      sign(<'wit+jwt',
+                                                                            $ASA.1, $WAM.1,
+                                                                            pk(~ltk_WAM_sign),
+                                                                            $alg_WI_WAM,
+                                                                            iat_WI_WAM, exp_WI_WAM
+                                                                           >,
+                                                                           ~ltk.1)
+                                                                     >
+                                                               ) ▶₁ #i8 )
+                                                          case ChanIn_S
+                                                          solve( OnlyOnceV( 'GatewayA_Setup_2'
+                                                                 ) @ #i9 )
+                                                            case GatewayA_Setup_2
+                                                            solve( State_GatewayA_1( $GatewayA.1,
+                                                                                     ~ltk_GatewayA_sign,
+                                                                                     $ASA.1, pk(x)
+                                                                   ) ▶₀ #i9 )
+                                                              case GatewayA_Setup_1
+                                                              solve( In_S( '16', $ASA.1,
+                                                                           $GatewayA.1,
+                                                                           <
+                                                                            'GatewayA_WIT_response',
+                                                                            <'wit+jwt',
+                                                                             $ASA.1, $GatewayA.1,
+                                                                             pk(~ltk_GatewayA_sign),
+                                                                             $alg_WI_GatewayA,
+                                                                             iat_WI_GatewayA,
+                                                                             exp_WI_GatewayA>,
+                                                                            sign(<
+                                                                                  'wit+jwt',
+                                                                                  $ASA.1,
+                                                                                  $GatewayA.1,
+                                                                                  pk(~ltk_GatewayA_sign),
+                                                                                  $alg_WI_GatewayA,
+                                                                                  iat_WI_GatewayA,
+                                                                                  exp_WI_GatewayA
+                                                                                 >,
+                                                                                 ~ltk.1)
+                                                                           >
+                                                                     ) ▶₁ #i9 )
+                                                                case ChanIn_S
+                                                                solve( In_S( '3', $GatewayB,
+                                                                             $ASB,
+                                                                             <
+                                                                              'GatewayB_WIT_request',
+                                                                              pk(~ltk_GatewayB_sign),
+                                                                              $GatewayB>
+                                                                       ) ▶₁ #i0 )
+                                                                  case ChanIn_S
+                                                                  solve( In_S( '5', $WB1,
+                                                                               $ASB,
+                                                                               <
+                                                                                'WB1_WIT_request',
+                                                                                pk(~ltk_WB1_sign),
+                                                                                $WB1>
+                                                                         ) ▶₂ #i0 )
+                                                                    case ChanIn_S
+                                                                    solve( In_S( '6', $WBM,
+                                                                                 $ASB,
+                                                                                 <
+                                                                                  'WBM_WIT_request',
+                                                                                  pk(~ltk_WBM_sign),
+                                                                                  $WBM>
+                                                                           ) ▶₃ #i0 )
+                                                                      case ChanIn_S
+                                                                      solve( In_S( '20',
+                                                                                   $ASA, $ASB,
+                                                                                   <$ASA,
+                                                                                    pk_ASA_ver>
+                                                                             ) ▶₄ #i0 )
+                                                                        case ChanIn_S
+                                                                        solve( In_S( '2',
+                                                                                     $ASC, $ASB,
+                                                                                     <$ASC,
+                                                                                      pk_ASC_ver>
+                                                                               ) ▶₅ #i0 )
+                                                                          case ChanIn_S
+                                                                          solve( In_S( '12',
+                                                                                       $GatewayA,
+                                                                                       $ASA,
+                                                                                       <
+                                                                                        'GatewayA_WIT_request',
+                                                                                        pk(~ltk_GatewayA_sign),
+                                                                                        $GatewayA
+                                                                                       >
+                                                                                 ) ▶₁ #vr.5 )
+                                                                            case ChanIn_S
+                                                                            solve( In_S( '13',
+                                                                                         $WA1, $ASA,
+                                                                                         <
+                                                                                          'WA1_WIT_request',
+                                                                                          pk(~ltk_WA1_sign),
+                                                                                          $WA1>
+                                                                                   ) ▶₂ #vr.5 )
+                                                                              case ChanIn_S
+                                                                              solve( In_S( '14',
+                                                                                           $WAM,
+                                                                                           $ASA,
+                                                                                           <
+                                                                                            'WAM_WIT_request',
+                                                                                            pk(~ltk_WAM_sign),
+                                                                                            $WAM>
+                                                                                     ) ▶₃ #vr.5 )
+                                                                                case ChanIn_S
+                                                                                SOLVED // trace found
+                                                                              qed
+                                                                            qed
+                                                                          qed
+                                                                        qed
+                                                                      qed
+                                                                    qed
+                                                                  qed
+                                                                qed
+                                                              qed
+                                                            qed
+                                                          qed
+                                                        qed
+                                                      qed
+                                                    qed
+                                                  qed
+                                                qed
+                                              qed
+                                            qed
+                                          qed
+                                        qed
+                                      qed
+                                    qed
+                                  qed
+                                qed
+                              qed
+                            qed
+                          qed
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed

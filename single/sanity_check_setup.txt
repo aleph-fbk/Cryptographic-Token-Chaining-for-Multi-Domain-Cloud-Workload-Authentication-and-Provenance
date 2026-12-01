@@ -1,0 +1,129 @@
+lemma sanity_check_setup:
+  exists-trace
+  "∃ #i0 #i1 #i2 #i3 #i4 #i5.
+         ((((((((((OnlyOnceV( 'AS_Setup_1' ) @ #i0) ∧
+                  (OnlyOnceV( 'App_Setup_1' ) @ #i1)) ∧
+                 (OnlyOnceV( 'Gateway_Setup_2' ) @ #i2)) ∧
+                (OnlyOnceV( 'W1_Setup_2' ) @ #i3)) ∧
+               (OnlyOnceV( 'W2_Setup_2' ) @ #i4)) ∧
+              (OnlyOnceV( 'W3_Setup_2' ) @ #i5)) ∧
+             (#i0 < #i1)) ∧
+            (#i0 < #i2)) ∧
+           (#i0 < #i3)) ∧
+          (#i0 < #i4)) ∧
+         (#i0 < #i5)"
+edit lemma or delete lemma
+simplify
+solve( OnlyOnceV( 'AS_Setup_1' ) @ #i0 )
+  case AS_Setup_1
+  solve( !Ltk( $AS, ~ltkAS_sign ) ▶₀ #i0 )
+    case Register_PK
+    solve( OnlyOnceV( 'App_Setup_1' ) @ #i1 )
+      case App_Setup_1
+      solve( In_S( $AS.1, $App.1,
+                   <'App_OAuthT',
+                    <'at+jwt', pkAS_ver, $AS.1, $User.1, $App.1,
+                     $Gateway.1, $alg_OAuth.1, timestamp.1, scope.1>,
+                    token_OAuth_sign>
+             ) ▶₀ #i1 )
+        case ChanIn_S
+        solve( OnlyOnceV( 'Gateway_Setup_2' ) @ #i2 )
+          case Gateway_Setup_2
+          solve( State_Gateway_1( $Gateway.1, ~ltkGateway_sign, $AS.1, pk(x)
+                 ) ▶₀ #i2 )
+            case Gateway_Setup_1
+            solve( In_S( $AS.1, $Gateway.1,
+                         <'Gateway_WIT_response',
+                          <'wit+jwt', $AS.1, $Gateway.1, pk(~ltkGateway_sign),
+                           $alg_WI_Gateway.1, iat_WI_Gateway.1, exp_WI_Gateway.1>,
+                          sign(<'wit+jwt', $AS.1, $Gateway.1,
+                                pk(~ltkGateway_sign), $alg_WI_Gateway.1, iat_WI_Gateway.1,
+                                exp_WI_Gateway.1>,
+                               ~ltk)
+                         >
+                   ) ▶₁ #i2 )
+              case ChanIn_S
+              solve( OnlyOnceV( 'W1_Setup_2' ) @ #i3 )
+                case W1_Setup_2
+                solve( State_W1_1( $W1.1, ~ltkW1_sign, $AS.1, pk(x) ) ▶₀ #i3 )
+                  case W1_Setup_1
+                  solve( In_S( $AS.1, $W1.1,
+                               <'W1_WIT_response',
+                                <'wit+jwt', $AS.1, $W1.1, pk(~ltkW1_sign),
+                                 $alg_WI_W1.1, iat_WI_W1.1, exp_WI_W1.1>,
+                                sign(<'wit+jwt', $AS.1, $W1.1, pk(~ltkW1_sign),
+                                      $alg_WI_W1.1, iat_WI_W1.1, exp_WI_W1.1>,
+                                     ~ltk.1)
+                               >
+                         ) ▶₁ #i3 )
+                    case ChanIn_S
+                    solve( OnlyOnceV( 'W2_Setup_2' ) @ #i4 )
+                      case W2_Setup_2
+                      solve( State_W2_1( $W2.1, ~ltkW2_sign, $AS.1, pk(x) ) ▶₀ #i4 )
+                        case W2_Setup_1
+                        solve( In_S( $AS.1, $W2.1,
+                                     <'W2_WIT_response',
+                                      <'wit+jwt', $AS.1, $W2.1, pk(~ltkW2_sign),
+                                       $alg_WI_W2.1, iat_WI_W2.1, exp_WI_W2.1>,
+                                      sign(<'wit+jwt', $AS.1, $W2.1, pk(~ltkW2_sign),
+                                            $alg_WI_W2.1, iat_WI_W2.1, exp_WI_W2.1>,
+                                           ~ltk.1)
+                                     >
+                               ) ▶₁ #i4 )
+                          case ChanIn_S
+                          solve( OnlyOnceV( 'W3_Setup_2' ) @ #i5 )
+                            case W3_Setup_2
+                            solve( State_W3_1( $W3.1, ~ltkW3_sign, $AS.1, pk(x) ) ▶₀ #i5 )
+                              case W3_Setup_1
+                              solve( In_S( $AS.1, $W3.1,
+                                           <'W3_WIT_response',
+                                            <'wit+jwt', $AS.1, $W3.1, pk(~ltkW3_sign),
+                                             $alg_WI_W3.1, iat_WI_W3.1, exp_WI_W3.1>,
+                                            sign(<'wit+jwt', $AS.1, $W3.1,
+                                                  pk(~ltkW3_sign), $alg_WI_W3.1, iat_WI_W3.1,
+                                                  exp_WI_W3.1>,
+                                                 ~ltk.1)
+                                           >
+                                     ) ▶₁ #i5 )
+                                case ChanIn_S
+                                solve( In_S( $Gateway, $AS,
+                                             <'Gateway_WIT_request',
+                                              pk(~ltkGateway_sign), $Gateway>
+                                       ) ▶₁ #i0 )
+                                  case ChanIn_S
+                                  solve( In_S( $W1, $AS,
+                                               <'W1_WIT_request', pk(~ltkW1_sign), $W1
+                                               >
+                                         ) ▶₂ #i0 )
+                                    case ChanIn_S
+                                    solve( In_S( $W2, $AS,
+                                                 <'W2_WIT_request', pk(~ltkW2_sign), $W2
+                                                 >
+                                           ) ▶₃ #i0 )
+                                      case ChanIn_S
+                                      solve( In_S( $W3, $AS,
+                                                   <'W3_WIT_request', pk(~ltkW3_sign),
+                                                    $W3>
+                                             ) ▶₄ #i0 )
+                                        case ChanIn_S
+                                        SOLVED // trace found
+                                      qed
+                                    qed
+                                  qed
+                                qed
+                              qed
+                            qed
+                          qed
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed

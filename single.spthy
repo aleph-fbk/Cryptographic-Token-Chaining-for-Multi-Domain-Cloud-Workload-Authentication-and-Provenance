@@ -1,0 +1,862 @@
+/*
+ * Protocol:    Workload Identity (single domain)
+ * Modeler:     anonymous
+ * Date:        08/2026
+ * Source:      Original
+ * Status:      Concluded
+ * Version:     v1.0_complete
+ * 
+ * The protocol consists of a setup phase and an execution phase.
+ *
+ * The setup phase models the distribution of signed tokens by the authorization server.
+ * The setup phase is assumed (hence, modeled) secure.
+ *
+ * The execution phase models a user sending through an app a request to use the services of a trust domain. 
+ * The request is intercepted by a gateway that queries an authorization server to obtain an ad-hoc token
+ * for authorizing computations by workloads required to answer the user's request. Finally, the gateway
+ * calls the workloads and return the application result to the user.
+ * Communications channels are assumed all insecure.
+ */
+theory SingleDomain_v1_0
+begin
+
+
+
+
+
+/* _____ _____ _____ _____ Imports and custom definitions _____ _____ _____ _____ */
+
+// Builtins
+//   - signing provides sign/2, verify/3, pk/1, "true", verify(sign(m,sk),m,pk(sk)) = true
+//   - hashing provides h/1
+builtins: signing, hashing
+
+// Functions
+//   - logic_Gateway: derives the application response according to Gateway's service logic
+//   - logic_W1: derives the application response according to W1's service logic
+//   - logic_W2: derives the application response according to W2's service logic
+functions: logic_Gateway/1 [private]
+functions: logic_W1/1 [private]
+functions: logic_W2/2 [private]
+
+
+
+
+
+/* _____ _____ _____ _____ Principals and rules _____ _____ _____ _____ */
+
+// The protocol expects 6 principals
+//   - App (short for "external_user"):         fully trusted, no cryptographic material at disposal
+//   - Gateway (short for "gateway_A"):         fully trusted, has a key pair for digital signatures
+//   - AS (short for "authorization-server_A"): fully trusted, has a key pair for digital signatures.
+//                                              Also, its public key is known and trusted by all
+//   - W1 (short for "workload_1_A"):           fully trusted, has a key pair for digital signatures
+//   - W2 (short for "workload_2_A"):           fully trusted, has a key pair for digital signatures
+//   - W3 (short for "workload_3_A"):           untrusted, has a key pair for digital signatures
+
+// The protocol expects 24 rules
+//   * rules for modeling the PKI as by Tamarin template (3)
+//   * rules for modeling secure channels as by Tamarin template (2)
+//   * rules for modeling the setup (10)
+//     1.  for Gateway to create a key pair and get it attested by AS
+//     2.  for W1 to create a key pair and get it attested by AS
+//     3.  for W2 to create a key pair and get it attested by AS
+//     4.  for W3 to create a key pair and get it attested by AS
+//     5.  for AS to create 
+//          - a signed OAuth token for App
+//          - a signed workload identity token for Gateway
+//          - a signed workload identity token for W1
+//          - a signed workload identity token for W2
+//          - a signed workload identity token for W3
+//     6.  for App to receive the signed OAuth token from AS
+//     7.  for Gateway to receive the signed workload identity token from AS
+//     8.  for W1 to receive the signed workload identity token from AS
+//     9.  for W2 to receive the signed workload identity token from AS
+//     10. for W3 to receive the signed workload identity token from AS
+//   * rules for modeling the protocol (9)
+//     1. App sends a request to Gateway with an OAuth token
+//     2. Gateway forwards App's request to AS as token exchange request
+//     3. AS returns a transaction token to Gateway
+//     4. Gateway calls W1 with a transaction token
+//     5. W1 calls W2 with a transaction token
+//     6. W2 returns the computation result to W1
+//     7. W1 returns the computation result to Gateway
+//     8. Gateway returns the computation result to App
+//     9. App receives computation result from Gateway
+
+
+
+// ==================== RULES FOR MODELING THE PKI ====================
+
+// The 3 rules below are the Tamarin template modeling of a PKI
+// This rule models the registration of a public key
+rule Register_PK:
+    [ Fr(~ltk) ]
+  -->
+    [ 
+      !Ltk($A, ~ltk),
+      !Pk($A, pk(~ltk))
+    ]
+
+// This rule allows the attacker to retrieve any public key
+rule Get_PK:
+    [ !Pk(A, pubkey) ]
+  -->
+    [ Out(pubkey) ]
+
+// This rule models the dynamic compromise of long-term private keys
+// and has an action fact we can use in lemmas (e.g., to say that if
+// a leak happens then it must be because a private key was leaked)
+rule Reveal_LTK:
+    [ !Ltk(A, ltk) ]
+  --[ LtkReveal(A), At_least_one_key_was_leaked() ]->
+    [ Out(ltk) ]
+
+
+
+// ==================== RULES FOR MODELING THE SECURE CHANNEL ====================
+
+// The 2 rules below are the Tamarin template modeling of a secure (authentic and confidential) channel
+// (we just removed action facts – we do not use them – and made "Sec" a non-permanent fact – each
+// message has a single recipient)
+// This rule models sending a message
+rule ChanOut_S:
+    [ Out_S($A,$B,x) ]
+    -->
+    [ Sec($A,$B,x) ]
+
+// This rule models receiving a message
+rule ChanIn_S:
+    [ Sec($A,$B,x) ]
+    -->
+    [ In_S($A,$B,x) ]
+
+
+
+// ==================== RULES FOR MODELING THE SETUP ====================
+
+// This is a setup rule for Gateway to obtain a key pair and ask the
+// AS to endorse it by creating a signed workload identity token
+rule Gateway_Setup_1[role="Gateway"]:
+    let
+        pkGateway_ver = pk(~ltkGateway_sign)
+    in
+    [
+        !Ltk($Gateway, ~ltkGateway_sign),
+        !Pk($AS, pkAS_ver)
+    ]
+  --[
+        OnlyOnceV('Gateway_Setup_1')
+    ]->
+    [
+        State_Gateway_1($Gateway, ~ltkGateway_sign, $AS, pkAS_ver),
+        Out_S($Gateway, $AS, <'Gateway_WIT_request', pkGateway_ver, $Gateway>)
+    ]
+
+// This is a setup rule for W1 to obtain a key pair and ask the
+// AS to endorse it by creating a signed workload identity token
+rule W1_Setup_1[role="W1"]:
+    let
+        pkW1_ver = pk(~ltkW1_sign)
+    in
+    [
+        !Ltk($W1, ~ltkW1_sign),
+        !Pk($AS, pkAS_ver)
+    ]
+  --[
+        OnlyOnceV('W1_Setup_1')
+    ]->
+    [
+        State_W1_1($W1, ~ltkW1_sign, $AS, pkAS_ver),
+        Out_S($W1, $AS, <'W1_WIT_request', pkW1_ver, $W1>)
+    ]
+
+// This is a setup rule for W2 to obtain a key pair and ask the
+// AS to endorse it by creating a signed workload identity token
+rule W2_Setup_1[role="W2"]:
+    let
+        pkW2_ver = pk(~ltkW2_sign)
+    in
+    [
+        !Ltk($W2, ~ltkW2_sign),
+        !Pk($AS, pkAS_ver)
+    ]
+  --[
+        OnlyOnceV('W2_Setup_1')
+    ]->
+    [
+        State_W2_1($W2, ~ltkW2_sign, $AS, pkAS_ver),
+        Out_S($W2, $AS, <'W2_WIT_request', pkW2_ver, $W2>)
+    ]
+
+// This is a setup rule for W3 to obtain a key pair and ask the
+// AS to endorse it by creating a signed workload identity token
+rule W3_Setup_1[role="W3"]:
+    let
+        pkW3_ver = pk(~ltkW3_sign)
+    in
+    [
+        !Ltk($W3, ~ltkW3_sign),
+        !Pk($AS, pkAS_ver)
+    ]
+  --[
+        OnlyOnceV('W3_Setup_1')
+    ]->
+    [
+        State_W3_1($W3, ~ltkW3_sign, $AS, pkAS_ver),
+        Out_S($W3, $AS, <'W3_WIT_request', pkW3_ver, $W3>)
+    ]
+
+// This is a setup rule in which the AS creates and signs an OAuth access
+// token for App. The AS also creates a signed workload identity token for
+// Gateway, W1, W2, and W3
+rule AS_Setup_1[role="AuthorizationServer"]:
+    let
+        pkAS_ver = pk(~ltkAS_sign)
+
+        token_OAuth      = <'at+jwt', pkAS_ver, $AS, $User, $App, $Gateway, $alg_OAuth, ~timestamp, ~scope>
+        token_WI_Gateway = <'wit+jwt', $AS, $Gateway, pkGateway_ver, $alg_WI_Gateway, ~iat_WI_Gateway, ~exp_WI_Gateway>
+        token_WI_W1      = <'wit+jwt', $AS, $W1,      pkW1_ver,      $alg_WI_W1,      ~iat_WI_W1,      ~exp_WI_W1>  
+        token_WI_W2      = <'wit+jwt', $AS, $W2,      pkW2_ver,      $alg_WI_W2,      ~iat_WI_W2,      ~exp_WI_W2>
+        token_WI_W3      = <'wit+jwt', $AS, $W3,      pkW3_ver,      $alg_WI_W3,      ~iat_WI_W3,      ~exp_WI_W3>
+
+        token_OAuth_sign      = sign(token_OAuth,      ~ltkAS_sign)
+        token_WI_Gateway_sign = sign(token_WI_Gateway, ~ltkAS_sign)
+        token_WI_W1_sign      = sign(token_WI_W1,      ~ltkAS_sign)
+        token_WI_W2_sign      = sign(token_WI_W2,      ~ltkAS_sign)
+        token_WI_W3_sign      = sign(token_WI_W3,      ~ltkAS_sign)
+    in
+    [
+        !Ltk($AS, ~ltkAS_sign),
+
+        In_S($Gateway, $AS, <'Gateway_WIT_request', pkGateway_ver, $Gateway>),
+        In_S($W1,      $AS, <'W1_WIT_request',      pkW1_ver,      $W1>),
+        In_S($W2,      $AS, <'W2_WIT_request',      pkW2_ver,      $W2>),
+        In_S($W3,      $AS, <'W3_WIT_request',      pkW3_ver,      $W3>),
+
+        Fr(~timestamp),         // timestamp of the OAuth token
+        Fr(~scope),             // scope of the token to define which resources are accessible using the token
+
+        Fr(~iat_WI_Gateway),    // issuance time for Gateway's WI token
+        Fr(~exp_WI_Gateway),    // expiry time for Gateway's WI token
+        Fr(~iat_WI_W1),         // issuance time for W1's WI token
+        Fr(~exp_WI_W1),         // expiry time for W1's WI token
+        Fr(~iat_WI_W2),         // issuance time for W2's WI token
+        Fr(~exp_WI_W2),         // expiry time for W2's WI token
+        Fr(~iat_WI_W3),         // issuance time for W3's WI token
+        Fr(~exp_WI_W3)          // expiry time for W3's WI token
+    ]
+  --[
+        Neq(pkAS_ver, pkGateway_ver),
+        Neq(pkAS_ver, pkW1_ver),
+        Neq(pkAS_ver, pkW2_ver),
+        Neq(pkAS_ver, pkW3_ver),
+        Neq(pkW1_ver, pkGateway_ver),
+        Neq(pkW1_ver, pkW2_ver),
+        Neq(pkW1_ver, pkW3_ver),
+        Neq(pkW2_ver, pkGateway_ver),
+        Neq(pkW2_ver, pkW3_ver),
+        Neq(pkW3_ver, pkGateway_ver),
+        
+        Neq($AS, $Gateway),
+        Neq($AS, $W1),
+        Neq($AS, $W2),
+        Neq($AS, $W3),
+        Neq($W1, $Gateway),
+        Neq($W1, $W2),
+        Neq($W1, $W3),
+        Neq($W2, $Gateway),
+        Neq($W2, $W3),
+        Neq($W3, $Gateway),
+
+        OnlyOnceV('AS_Setup_1'),
+
+        ASIdentity($AS)
+    ]->
+    [
+        !State_AS_1($AS, ~ltkAS_sign),
+        
+        Out_S($AS, $App,     <'App_OAuthT',           token_OAuth,      token_OAuth_sign>),
+        Out_S($AS, $Gateway, <'Gateway_WIT_response', token_WI_Gateway, token_WI_Gateway_sign>),
+        Out_S($AS, $W1,      <'W1_WIT_response',      token_WI_W1,      token_WI_W1_sign>),
+        Out_S($AS, $W2,      <'W2_WIT_response',      token_WI_W2,      token_WI_W2_sign>),
+        Out_S($AS, $W3,      <'W3_WIT_response',      token_WI_W3,      token_WI_W3_sign>)
+    ]
+
+// This is a setup rule for App to store the signed OAuth token
+rule App_Setup_1[role="App"]:
+    let
+        token_OAuth = <'at+jwt', pkAS_ver, $AS, $User, $App, $Gateway, $alg_OAuth, timestamp, scope>
+    in
+    [
+        In_S($AS, $App, <'App_OAuthT', token_OAuth, token_OAuth_sign>)
+    ]
+  --[
+        OnlyOnceV('App_Setup_1')
+    ]->
+    [
+        !State_App_1($App, token_OAuth, token_OAuth_sign)
+    ]
+
+// This is a setup rule for Gateway to store the signed workload identity token
+rule Gateway_Setup_2[role="Gateway"]:
+    let
+        pkGateway_ver = pk(~ltkGateway_sign)
+        token_WI_Gateway = <'wit+jwt', $AS, $Gateway, pkGateway_ver, $alg_WI_Gateway, iat_WI_Gateway, exp_WI_Gateway>
+    in
+    [
+        State_Gateway_1($Gateway, ~ltkGateway_sign, $AS, pkAS_ver),
+        In_S($AS, $Gateway, <'Gateway_WIT_response', token_WI_Gateway, token_WI_Gateway_sign>)
+    ]
+  --[
+        Eq(verify(token_WI_Gateway_sign, token_WI_Gateway,  pkAS_ver), true),
+
+        OnlyOnceV('Gateway_Setup_2')
+    ]->
+    [
+        !State_Gateway_2($Gateway, ~ltkGateway_sign, $AS, pkAS_ver, token_WI_Gateway, token_WI_Gateway_sign)
+    ]
+
+// This is a setup rule for W1 to store the signed workload identity token
+rule W1_Setup_2[role="W1"]:
+    let
+        pkW1_ver = pk(~ltkW1_sign)
+        token_WI_W1 = <'wit+jwt', $AS, $W1, pkW1_ver, $alg_WI_W1, iat_WI_W1, exp_WI_W1>
+    in
+    [
+        State_W1_1($W1, ~ltkW1_sign, $AS, pkAS_ver),
+        In_S($AS, $W1, <'W1_WIT_response', token_WI_W1, token_WI_W1_sign>)
+    ]
+  --[
+        Eq(verify(token_WI_W1_sign, token_WI_W1,  pkAS_ver), true),
+
+        OnlyOnceV('W1_Setup_2')
+    ]->
+    [
+        !State_W1_2($W1, ~ltkW1_sign, $AS, pkAS_ver, token_WI_W1, token_WI_W1_sign)
+    ]
+
+// This is a setup rule for W2 to store the signed workload identity token
+rule W2_Setup_2[role="W2"]:
+    let
+        pkW2_ver = pk(~ltkW2_sign)
+        token_WI_W2 = <'wit+jwt', $AS, $W2, pkW2_ver, $alg_WI_W2, iat_WI_W2, exp_WI_W2>
+    in
+    [
+        State_W2_1($W2, ~ltkW2_sign, $AS, pkAS_ver),
+        In_S($AS, $W2, <'W2_WIT_response', token_WI_W2, token_WI_W2_sign>)
+    ]
+  --[
+        Eq(verify(token_WI_W2_sign, token_WI_W2,  pkAS_ver), true),
+
+        OnlyOnceV('W2_Setup_2')
+    ]->
+    [
+        !State_W2_2($W2, ~ltkW2_sign, $AS, pkAS_ver)
+    ]
+
+// This is a setup rule for W3 to store the signed workload identity token
+rule W3_Setup_2[role="W3"]:
+    let
+        pkW3_ver = pk(~ltkW3_sign)
+        token_WI_W3 = <'wit+jwt', $AS, $W3, pkW3_ver, $alg_WI_W3, iat_WI_W3, exp_WI_W3>
+    in
+    [
+        State_W3_1($W3, ~ltkW3_sign, $AS, pkAS_ver),
+        In_S($AS, $W3, <'W3_WIT_response', token_WI_W3, token_WI_W3_sign>)
+    ]
+  --[
+        Eq(verify(token_WI_W3_sign, token_WI_W3,  pkAS_ver), true),
+
+        OnlyOnceV('W3_Setup_2')
+    ]->
+    [
+        Out(<token_WI_W3, token_WI_W3_sign>)
+    ]
+
+
+
+// ==================== RULES FOR MODELING THE PROTOCOL ====================
+
+// App has an OAuth access token signed by AS. In the rule, App sends
+// its request to Gateway along with the signed OAuth access token
+rule App_1[role="App"]:
+    let
+        token_OAuth = <'at+jwt', pkAS_ver, $AS, $User, $App, $Gateway, $alg_OAuth, timestamp, scope>
+        request_payload = <~action, ~resource, ~parameters>
+    in
+    [
+        !Pk($AS, pkAS_ver),
+        !State_App_1($App, token_OAuth, token_OAuth_sign),
+        
+        Fr(~action),
+        Fr(~resource),
+        Fr(~parameters)
+    ]
+  --[
+        Eq(verify(token_OAuth_sign, token_OAuth, pkAS_ver), true)
+    ]->
+    [ 
+        State_App_2(token_OAuth, request_payload),
+        Out(<'1', token_OAuth, token_OAuth_sign, request_payload>)
+    ]
+
+
+// Gateway receives from App the request and the signed OAuth access token
+// Gateway verifies the signature and that the token is of 'at+jwt' type 
+// (this is an implicit check). Then, Gateway sends a token exchange request 
+// to AS containing:
+//   - the signed OAuth access token
+//   - the request received by App
+//   - a request context
+//   - Gateway's WIT and (freshly generated) WPT
+rule Gateway_1[role="Gateway"]:
+    let
+        pkGateway_ver = pk(~ltkGateway_sign)
+        token_WI_Gateway = <'wit+jwt', $AS, $Gateway, pkGateway_ver, $alg_WI_Gateway, iat_WI_Gateway, exp_WI_Gateway>
+
+        token_OAuth = <'at+jwt', pkAS_ver, $AS, $User, $App, $Gateway, $alg_OAuth, timestamp, scope>
+        request_context = <~req_ip, ~authn_method, ~user_agent>
+
+        token_WP_Gateway = <'wpt+jwt', $Gateway, $AS, h(token_WI_Gateway), $alg_WP_Gateway, ~jti_WP_Gateway, ~iat_WP_Gateway, ~exp_WP_Gateway>
+        token_WP_Gateway_sign = sign(token_WP_Gateway, ~ltkGateway_sign)
+    in
+    [
+        !State_Gateway_2($Gateway, ~ltkGateway_sign, $AS, pkAS_ver, token_WI_Gateway, token_WI_Gateway_sign),
+        In(<'1', token_OAuth, token_OAuth_sign, request_payload>),
+
+        Fr(~req_ip),
+        Fr(~authn_method),
+        Fr(~user_agent),
+        
+        Fr(~jti_WP_Gateway),   // fresh value for Gateway's WP token
+        Fr(~iat_WP_Gateway),   // issuance time for Gateway's WP token
+        Fr(~exp_WP_Gateway)    // expiry time for Gateway's WP token
+    ]
+  --[
+        Eq(verify(token_OAuth_sign, token_OAuth, pkAS_ver), true),
+
+        Running($Gateway, $AS, token_WP_Gateway)
+    ]->
+    [ 
+        State_Gateway_3($Gateway, ~ltkGateway_sign, $AS, pkAS_ver, token_WI_Gateway, token_WI_Gateway_sign, $App, request_payload, request_context),
+        Out(<'2', 
+             token_OAuth,      token_OAuth_sign, 
+             token_WI_Gateway, token_WI_Gateway_sign,
+             token_WP_Gateway, token_WP_Gateway_sign,
+             request_payload, 
+             request_context
+            >)
+    ]
+
+
+// AS receives a token exchange request by Gateway and verifies the 
+// signature of the three tokens it received. Then, AS sends back to
+// Gateway a signed transaction token
+rule AS_1[role="AuthorizationServer"]:
+    let
+        pkAS_ver = pk(~ltkAS_sign)
+
+        token_OAuth = <'at+jwt', pkAS_ver, $AS, $User, $App, $Gateway, $alg_OAuth, timestamp, scope>
+        token_WI_Gateway = <'wit+jwt', $AS, $Gateway, pkGateway_ver, $alg_WI_Gateway, iat_WI_Gateway, exp_WI_Gateway>
+
+        token_WP_Gateway = <'wpt+jwt', $Gateway, $AS, token_WI_Gateway_hash, $alg_WP_Gateway, jti_WP_Gateway, iat_WP_Gateway, exp_WP_Gateway>
+        
+        t_ctx = request_payload
+        r_ctx = request_context
+
+        token_transaction = <'txntoken+jwt', pkAS_ver, $AS, $Gateway, $App, <$W1, $W2>, scope, r_ctx, t_ctx, $alg_TT, ~txn_id, ~iat_transaction, ~exp_transaction>
+        token_transaction_sign = sign(token_transaction, ~ltkAS_sign)
+    in
+    [
+        !State_AS_1($AS, ~ltkAS_sign),
+        In(<'2', 
+            token_OAuth, token_OAuth_sign, 
+            token_WI_Gateway, token_WI_Gateway_sign,
+            token_WP_Gateway, token_WP_Gateway_sign,
+            request_payload, 
+            request_context
+           >),
+           
+        Fr(~txn_id),
+        Fr(~iat_transaction),
+        Fr(~exp_transaction)
+    ]
+  --[
+        Eq(verify(token_OAuth_sign,      token_OAuth,      pkAS_ver),      true),
+        Eq(verify(token_WI_Gateway_sign, token_WI_Gateway, pkAS_ver),      true),
+        Eq(verify(token_WP_Gateway_sign, token_WP_Gateway, pkGateway_ver), true),
+        Eq(h(token_WI_Gateway), token_WI_Gateway_hash),
+        NoNonceReuseAS(jti_WP_Gateway),                                             // no nonce reuse check
+
+        Commit($AS, $Gateway, token_WP_Gateway),
+
+        Running($AS, $Gateway, token_transaction),
+
+        AS_response_t_token($App, $Gateway, $AS, $W1, $W2, t_ctx, r_ctx)
+    ]->
+    [ 
+        Out(<'3', token_transaction, token_transaction_sign>)
+    ]
+
+
+// Gateway receives the signed transaction token by AS, verifies the signature
+// and that the token is of 'txntoken+jwt' type (this is an implicit check).
+// Then, Gateway calls W1 sending:
+//   - the signed transaction token 
+//   - Gateway's WIT and (freshly generated) WPT
+rule Gateway_2[role="Gateway"]:
+    let
+        token_transaction = <'txntoken+jwt', pkAS_ver, $AS, $Gateway, $App, <$W1, $W2>, scope, r_ctx, t_ctx, $alg_TT, txn_id, iat_transaction, exp_transaction>
+
+        token_WP_Gateway = <'wpt+jwt', $Gateway, $W1, h(token_WI_Gateway), h(token_transaction), $alg_WP_Gateway, ~jti_WP_Gateway, ~iat_WP_Gateway, ~exp_WP_Gateway>
+        token_WP_Gateway_sign = sign(token_WP_Gateway, ~ltkGateway_sign)
+    in
+    [
+        State_Gateway_3($Gateway, ~ltkGateway_sign, $AS, pkAS_ver, token_WI_Gateway, token_WI_Gateway_sign, $App, request_payload, request_context),
+        In(<'3', token_transaction, token_transaction_sign>),
+
+        Fr(~jti_WP_Gateway),   // fresh value for Gateway's WP token
+        Fr(~iat_WP_Gateway),   // issuance time for Gateway's WP token
+        Fr(~exp_WP_Gateway)    // expiry time for Gateway's WP token
+    ]
+  --[
+        Eq(t_ctx, request_payload),
+        Eq(r_ctx, request_context),
+        
+        Eq(verify(token_transaction_sign, token_transaction, pkAS_ver), true),
+        NoNonceReuseGateway(txn_id),                                            // no nonce reuse check
+
+        Commit($Gateway, $AS, token_transaction),
+
+        Running($Gateway, $W1, <token_transaction, token_WP_Gateway>)
+    ]->
+    [ 
+        State_Gateway_4($Gateway, ~ltkGateway_sign, $AS, $App, $W1, $W2, scope, t_ctx, r_ctx),
+        Out(<'4', 
+             token_transaction, token_transaction_sign,
+             token_WI_Gateway, token_WI_Gateway_sign,
+             token_WP_Gateway, token_WP_Gateway_sign
+            >)
+    ]
+    
+
+// W1 receives three tokens from Gateway (the transaction token
+// and Gateway's WI and WP tokens). After having verified all 
+// signatures, W1 invokes W2 by sending:
+//   - the signed transaction token 
+//   - W1's WIT and (freshly generated) WPT
+rule W1_1[role="W1"]:
+    let
+        pkW1_ver = pk(~ltkW1_sign)
+        token_WI_W1 = <'wit+jwt', $AS, $W1, pkW1_ver, $alg_WI_W1, iat_WI_W1, exp_WI_W1>
+
+        token_transaction = <'txntoken+jwt', pkAS_ver, $AS, $Gateway, $App, <$W1, $W2>, scope, r_ctx, t_ctx, $alg_TT, txn_id, iat_transaction, exp_transaction>
+        token_WI_Gateway = <'wit+jwt', $AS, $Gateway, pkGateway_ver, $alg_WI_Gateway, iat_WI_Gateway, exp_WI_Gateway>
+        token_WP_Gateway = <'wpt+jwt', $Gateway, $W1, token_WI_Gateway_hash, token_transaction_hash, $alg_WP_Gateway, jti_WP_Gateway, iat_WP_Gateway, exp_WP_Gateway>
+
+        token_WP_W1 = <'wpt+jwt', $W1, $W2, h(token_WI_W1), h(token_transaction), $alg_WP_W1, ~jti_WP_W1, ~iat_WP_W1, ~exp_WP_W1>
+        token_WP_W1_sign = sign(token_WP_W1, ~ltkW1_sign)
+    in
+    [
+        !State_W1_2($W1, ~ltkW1_sign, $AS, pkAS_ver, token_WI_W1, token_WI_W1_sign),
+
+        In(<'4', 
+             token_transaction, token_transaction_sign,
+             token_WI_Gateway, token_WI_Gateway_sign,
+             token_WP_Gateway, token_WP_Gateway_sign
+            >),
+
+        Fr(~jti_WP_W1),      // fresh value for WP token
+        Fr(~iat_WP_W1),      // issuance time for WP token
+        Fr(~exp_WP_W1)       // expiry time for WP token
+    ]
+  --[
+        Eq(verify(token_transaction_sign, token_transaction, pkAS_ver),      true),
+        Eq(verify(token_WI_Gateway_sign,  token_WI_Gateway,  pkAS_ver),      true),
+        Eq(verify(token_WP_Gateway_sign,  token_WP_Gateway,  pkGateway_ver), true),
+        Eq(h(token_WI_Gateway),  token_WI_Gateway_hash),
+        Eq(h(token_transaction), token_transaction_hash),
+        NoNonceReuseW1(txn_id),                                                     // no nonce reuse check
+        NoNonceReuseW1(jti_WP_Gateway),                                             // no nonce reuse check
+
+        Commit($W1, $Gateway, <token_transaction, token_WP_Gateway>),
+
+        Running($W1, $W2, <token_transaction, token_WP_W1>)
+    ]->
+    [ 
+        State_W1_3($W1, ~ltkW1_sign, $AS, $Gateway, $App, $W2, scope, t_ctx, r_ctx),
+        Out(<'5', 
+             token_transaction, token_transaction_sign,
+             token_WI_W1, token_WI_W1_sign,
+             token_WP_W1, token_WP_W1_sign
+            >)
+    ]
+
+
+// W2 receives three tokens from W1 (the transaction token
+// and W1's WI and WP tokens). After having verified all 
+// signatures, W2 returns the application response to W1
+rule W2_1[role="W2"]:
+    let
+        token_transaction = <'txntoken+jwt', pkAS_ver, $AS, $Gateway, $App, <$W1, $W2>, scope, r_ctx, t_ctx, $alg_TT, txn_id, iat_transaction, exp_transaction>
+        token_WI_W1 = <'wit+jwt', $AS, $W1, pkW1_ver, $alg_WI_W1, iat_WI_W1, exp_WI_W1>
+        token_WP_W1 = <'wpt+jwt', $W1, $W2, token_WI_W1_hash, token_transaction_hash, $alg_WP_W1, jti_WP_W1, iat_WP_W1, exp_WP_W1>
+
+        application_response_W2 = logic_W2(scope, t_ctx)
+    in
+    [
+        !State_W2_2($W2, ~ltkW2_sign, $AS, pkAS_ver),
+
+        In(<'5', 
+             token_transaction, token_transaction_sign,
+             token_WI_W1, token_WI_W1_sign,
+             token_WP_W1, token_WP_W1_sign
+            >)
+    ]
+  --[
+        Eq(verify(token_transaction_sign, token_transaction, pkAS_ver), true),
+        Eq(verify(token_WI_W1_sign,       token_WI_W1,       pkAS_ver), true),
+        Eq(verify(token_WP_W1_sign,       token_WP_W1,       pkW1_ver), true),
+        Eq(h(token_WI_W1),       token_WI_W1_hash),
+        Eq(h(token_transaction), token_transaction_hash),
+        NoNonceReuseW2(txn_id),                                                 // no nonce reuse check
+        NoNonceReuseW2(jti_WP_W1),                                              // no nonce reuse check
+
+        Commit($W2, $W1, <token_transaction, token_WP_W1>),
+
+        W2_response_service($App, $Gateway, $AS, $W1, $W2, t_ctx, r_ctx)
+    ]->
+    [ 
+        Out(<'6', application_response_W2>)
+    ]
+    
+
+// W1 receives and then forwards to Gateway the 
+// application response received from W2
+rule W1_2[role="W1"]:
+    let
+        application_response_W1 = logic_W1(application_response_W2)
+    in
+    [
+        State_W1_3($W1, ~ltkW1_sign, $AS, $Gateway, $App, $W2, scope, t_ctx, r_ctx),
+        In(<'6', application_response_W2>)
+    ]
+  --[
+        Eq(logic_W2(scope, t_ctx), application_response_W2),  // does not alter the security analysis,
+                                                              // it just guides the return value
+
+        W1_response_service($App, $Gateway, $AS, $W1, $W2, t_ctx, r_ctx)
+    ]->
+    [ 
+       Out(<'7', application_response_W1>)
+    ]
+
+
+// Gateway receives and then forwards to App the 
+// application response received from Gateway
+rule Gateway_3[role="Gateway"]:
+    let
+        application_response_Gateway = logic_Gateway(application_response_W1)
+    in
+    [
+        State_Gateway_4($Gateway, ~ltkGateway_sign, $AS, $App, $W1, $W2, scope, t_ctx, r_ctx),
+        In(<'7', application_response_W1>)
+    ]
+  --[
+        Eq(logic_W1(logic_W2(scope, t_ctx)), application_response_W1), // does not alter the security analysis,
+                                                                       // it just guides the return value
+
+        Gateway_response_service($App, $Gateway, $AS, $W1, $W2, t_ctx, r_ctx)
+    ]->
+    [
+        Out(<'8', application_response_Gateway>)
+    ]
+
+
+// App receives the application response from Gateway
+rule App_2[role="App"]:
+    let
+        token_OAuth = <'at+jwt', pkAS_ver, $AS, $User, $App, $Gateway, $alg_OAuth, timestamp, scope>
+        request_payload = <~action, ~resource, ~parameters>
+    in
+    [
+        State_App_2(token_OAuth, request_payload),
+        In(<'8', application_response_Gateway>)
+    ]
+  --[
+        // does not alter the security analysis, it just guides the return value
+        Eq(logic_Gateway(logic_W1(logic_W2(scope, request_payload))), application_response_Gateway),
+        
+        App_received_response($App, $Gateway, $AS, request_payload)
+    ]->
+    [
+    ]
+
+
+
+
+
+/* _____ _____ _____ _____ Lemmas and restrictions _____ _____ _____ _____ */
+
+// Consider only those traces of the protocol in which signatures
+// are correctly verified with the following equality restriction
+// and hashes in WP tokens correspond to WI and transaction tokens
+restriction Equality:
+"All x y #i. Eq(x,y) @ #i ==> x = y"
+
+// Consider only those traces of the protocol in which each entity
+// has different key pairs
+restriction Inequality:
+"All x #i. Neq(x,x) @ #i ==> F"
+
+// Consider only those traces of the protocol in which the setup
+// occurs only once
+restriction OnlyOnceV:
+"All #i #j x. OnlyOnceV(x)@#i & OnlyOnceV(x)@#j ==> #i = #j"
+
+// Enforce the fact that AS, Gateway, W1, and W2 check whether
+// they receive duplicate nonces; if so, abort the protocol
+restriction NoNonceReuseAS:
+"All #i #j x. NoNonceReuseAS(x)@#i & NoNonceReuseAS(x)@#j ==> #i = #j"
+
+restriction NoNonceReuseGateway:
+"All #i #j x. NoNonceReuseGateway(x)@#i & NoNonceReuseGateway(x)@#j ==> #i = #j"
+
+restriction NoNonceReuseW1:
+"All #i #j x. NoNonceReuseW1(x)@#i & NoNonceReuseW1(x)@#j ==> #i = #j"
+
+restriction NoNonceReuseW2:
+"All #i #j x. NoNonceReuseW2(x)@#i & NoNonceReuseW2(x)@#j ==> #i = #j"
+
+// sanity check (check whether the last rules for each principal executed)
+// AS_Setup_1 must execute before other rules
+lemma sanity_check_setup:
+  exists-trace 
+    "
+        Ex #i0 #i1 #i2 #i3 #i4 #i5
+        .
+            OnlyOnceV('AS_Setup_1') @ #i0
+            &
+            OnlyOnceV('App_Setup_1') @ #i1
+            &
+            OnlyOnceV('Gateway_Setup_2') @ #i2
+            &
+            OnlyOnceV('W1_Setup_2') @ #i3
+            &
+            OnlyOnceV('W2_Setup_2') @ #i4
+            &
+            OnlyOnceV('W3_Setup_2') @ #i5
+            &
+            i0 < i1 & i0 < i2 & i0 < i3 & i0 < i4 & i0 < i5
+    "
+
+// sanity check (check whether the last rules for each principal executed)
+lemma sanity_check_whole_protocol:
+  exists-trace 
+    "
+        Ex App Gateway AS W1 W2 t_ctx r_ctx #i #j #k #l #m
+        .
+            App_received_response(App, Gateway, AS, t_ctx) @ #i
+            &
+            Gateway_response_service(App, Gateway, AS, W1, W2, t_ctx, r_ctx) @ #j
+            &
+            W1_response_service(App, Gateway, AS, W1, W2, t_ctx, r_ctx) @ #k
+            &
+            W2_response_service(App, Gateway, AS, W1, W2, t_ctx, r_ctx) @ #l
+            &
+            AS_response_t_token(App, Gateway, AS, W1, W2, t_ctx, r_ctx) @ #m
+            &
+            m < l & l < k & k < j & j < i 
+            &
+            not(Ex #r. At_least_one_key_was_leaked() @ r)
+    "
+
+// Tamarin template non-injective agreement
+// naturally, commit and running action 
+// facts consider only fresh and cryptographically 
+// relevant parts of messages
+lemma noninjective_agreement:
+    "
+        All A B t #i
+        .
+            Commit(A, B, t) @ #i
+            ==> 
+            (
+                Ex #j
+                .
+                    Running(B, A, t) @ #j
+                    &                               // modified (added) wrt Tamarin template
+                    j < i                           // modified (added) wrt Tamarin template
+            )
+            | 
+            (
+                Ex #r. LtkReveal(A) @ #r            // modified 
+                                                    // - removed Honest() action fact wrt Tamarin template
+                                                    // - tightened LtkReveal to the specific claimed identities
+            )
+            | 
+            (
+                Ex #r. LtkReveal(B) @ #r            // modified 
+                                                    // - removed Honest() action fact wrt Tamarin template
+                                                    // - tightened LtkReveal to the specific claimed identities
+            )
+            | 
+            (
+                Ex AS #i #r                         // added to consider the leakage of the AS's key
+                .                                   // (if the AS's key leaks, of course we cannot
+                    ASIdentity(AS) @ #r             // have any agreement)
+                    &
+                    LtkReveal(AS) @ #i
+            )
+    "
+
+// Tamarin template injective agreement
+// naturally, commit and running action 
+// facts consider only fresh and cryptographically 
+// relevant parts of messages
+lemma injective_agreement:
+    "
+        All A B t #i
+        .
+            Commit(A, B, t) @ #i
+            ==>
+            (
+                Ex #j
+                . 
+                    Running(B, A, t) @ #j
+                    &
+                    j < i
+                    & 
+                    not (
+                            Ex A2 B2 #i2
+                            .
+                                Commit(A2, B2, t) @ #i2
+                                &
+                                not (#i2 = #i)
+                        )
+            )
+            | 
+            (
+                Ex #r. LtkReveal(A) @ #r            // modified 
+                                                    // - removed Honest() action fact wrt Tamarin template
+                                                    // - tightened LtkReveal to the specific claimed identities
+            )
+            | 
+            (
+                Ex #r. LtkReveal(B) @ #r            // modified 
+                                                    // - removed Honest() action fact wrt Tamarin template
+                                                    // - tightened LtkReveal to the specific claimed identities
+            )
+            | 
+            (
+                Ex AS #i #r                         // added to consider the leakage of the AS's key
+                .                                   // (if the AS's key leaks, of course we cannot
+                    ASIdentity(AS) @ #r             // have any agreement)
+                    &
+                    LtkReveal(AS) @ #i
+            )
+    "
+
+// Step 5 – "end"
+end
